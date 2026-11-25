@@ -27,7 +27,7 @@ The contract between the Muhabbet client (`crates/desktop/ui`) and the Muhabbet 
 
 CORS on every response: `Access-Control-Allow-Origin: *`, `Access-Control-Allow-Headers: Authorization, Content-Type, X-File-Name`, `Access-Control-Allow-Methods: GET, POST, OPTIONS`; `OPTIONS` answers 204. Authenticated calls send `Authorization: Bearer <token>`; a missing or unknown token is 401 `Oturum geçersiz.`. Other errors: 404 `Bulunamadı.`, 429 `Çok fazla istek. Biraz sonra tekrar dene.` (the shared request limit), 500 `Sunucu bu isteği tamamlayamadı.`, 503 `Sunucu şu an hizmet veremiyor.`.
 
-**Client IP** (for the limits): the TCP peer address. When the peer is a loopback or private address (a reverse proxy or tunnel in front of the server, see `docs/DEPLOYMENT.md`), it is the last valid address in `X-Forwarded-For`, else `CF-Connecting-IP`, else `X-Real-IP`, else the peer.
+**Client IP** (for the limits): the TCP peer address. When the peer is a loopback or private address (a reverse proxy or tunnel in front of the server, see `docs/DEPLOYMENT.md`), it is the last valid address in `X-Forwarded-For`, else `CF-Connecting-IP`, else `X-Real-IP`, else the peer. The limits count an IPv6 client by its /64 prefix, because a provider gives one household or server a whole /64; an IPv4-mapped IPv6 address counts as its IPv4 address.
 
 | Request | Answer |
 | --- | --- |
