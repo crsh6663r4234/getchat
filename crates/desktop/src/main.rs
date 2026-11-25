@@ -761,7 +761,7 @@ fn credential_delete_recovery(server_key: String) -> Result<(), String> {
 fn app_database_path(app: &tauri::AppHandle) -> Result<PathBuf, Box<dyn std::error::Error>> {
     let directory = app.path().app_data_dir()?;
     fs::create_dir_all(&directory)?;
-    Ok(directory.join("ghostchat.sqlite"))
+    Ok(directory.join("muhabbet.sqlite"))
 }
 
 #[tauri::command]
