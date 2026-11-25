@@ -3,7 +3,6 @@
 /// PROTOCOL `clean(s, max)`: removes the control characters U+0000–U+0008,
 /// U+000B–U+001F and U+007F, trims whitespace and keeps at most `max`
 /// characters (Unicode scalar values, not bytes).
-#[cfg_attr(not(test), expect(dead_code, reason = "the protocol handlers use it"))]
 pub(crate) fn clean(s: &str, max: usize) -> String {
     let kept: String = s
         .chars()
@@ -15,13 +14,17 @@ pub(crate) fn clean(s: &str, max: usize) -> String {
 /// PROTOCOL `nameKey(s)`: Unicode lowercase, then `ı` becomes `i` and the
 /// combining dot above (U+0307) is removed, so `I`, `ı`, `i` and `İ` match.
 /// Two names are the same name when their keys are equal.
-#[cfg_attr(not(test), expect(dead_code, reason = "the protocol handlers use it"))]
 pub(crate) fn name_key(s: &str) -> String {
     s.to_lowercase()
         .chars()
         .filter(|c| *c != '\u{307}')
         .map(|c| if c == 'ı' { 'i' } else { c })
         .collect()
+}
+
+/// A color as the protocol takes it: `#rrggbb`, hex digits in either case.
+pub(crate) fn is_color(s: &str) -> bool {
+    s.len() == 7 && s.starts_with('#') && s.bytes().skip(1).all(|byte| byte.is_ascii_hexdigit())
 }
 
 /// A reaction emoji: 1–16 characters, no whitespace or control characters,

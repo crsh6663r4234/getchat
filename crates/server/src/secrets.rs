@@ -4,10 +4,6 @@ use rand::{rngs::OsRng, RngCore};
 use sha2::{Digest, Sha256};
 
 /// `bytes` random bytes from the operating system, as lowercase hex.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "sessions, recovery keys and uploads use it")
-)]
 pub(crate) fn random_hex(bytes: usize) -> String {
     let mut buffer = vec![0u8; bytes];
     OsRng.fill_bytes(&mut buffer);
@@ -20,7 +16,6 @@ pub(crate) fn session_hash(token: &str) -> String {
 }
 
 /// RFC 4648 base32 in lowercase, without padding.
-#[cfg_attr(not(test), expect(dead_code, reason = "recovery keys use it"))]
 pub(crate) fn base32_lower(bytes: &[u8]) -> String {
     const ALPHABET: &[u8; 32] = b"abcdefghijklmnopqrstuvwxyz234567";
     let mut encoded = String::with_capacity((bytes.len() * 8).div_ceil(5));

@@ -1,7 +1,7 @@
 use std::{
     collections::{HashMap, VecDeque},
     env,
-    net::SocketAddr,
+    net::{IpAddr, SocketAddr},
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
@@ -9,19 +9,21 @@ use std::{
 
 use axum::{
     extract::{DefaultBodyLimit, State},
-    http::{header, HeaderValue, Method, StatusCode},
+    http::{header, HeaderMap, HeaderValue, Method, StatusCode},
     response::{IntoResponse, Response},
-    routing::get,
+    routing::{get, post},
     Json, Router,
 };
 use sqlx::{
     sqlite::{SqliteConnectOptions, SqlitePoolOptions},
     SqlitePool,
 };
+mod accounts;
 mod admission;
 mod api_error;
 mod app_state;
 mod database;
+mod model;
 pub mod ratelimit;
 mod secrets;
 pub mod self_update;
@@ -44,7 +46,6 @@ pub use startup::{bind_default, run_standalone, serve};
 pub const SERVER_VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// Milliseconds since the Unix epoch, the protocol's unit of time.
-#[expect(dead_code, reason = "the protocol handlers stamp rows with it")]
 pub(crate) fn now_ms() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -76,6 +77,11 @@ pub fn router(state: AppState) -> Router {
                 }))
             }),
         )
+        .route("/api/register", post(accounts::register))
+        .route("/api/recover", post(accounts::recover))
+        .route("/api/logout", post(accounts::logout))
+        .route("/api/me", get(accounts::me))
+        .route("/api/me/recovery-key", post(accounts::rotate_recovery_key))
         .fallback(|| async { ApiError::not_found() })
         .layer(DefaultBodyLimit::max(96 * 1024))
         .layer(axum::middleware::from_fn_with_state(

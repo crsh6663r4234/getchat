@@ -2011,6 +2011,7 @@ dependencies = [
 name = "ghostchat-server"
 version = "6.0.0"
 dependencies = [
+ "argon2",
  "axum",
  "base64 0.22.1",
  "ed25519-dalek",

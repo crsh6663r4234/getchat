@@ -2,8 +2,14 @@
 
 use super::*;
 
+/// Serves the router on `listener`. Handlers get the TCP peer
+/// (`ConnectInfo<SocketAddr>`), which the per-client limits start from.
 pub async fn serve(listener: tokio::net::TcpListener, state: AppState) -> std::io::Result<()> {
-    axum::serve(listener, router(state)).await
+    axum::serve(
+        listener,
+        router(state).into_make_service_with_connect_info::<SocketAddr>(),
+    )
+    .await
 }
 
 pub async fn bind_default(
@@ -73,7 +79,7 @@ pub(crate) async fn serve_standalone(
         tracing::info!(address = %listener.local_addr()?, "GhostChat server listening");
         signals.listening.send_replace(true);
         let (stop_tx, mut stop_rx) = tokio::sync::watch::channel(false);
-        let app = router(state.clone());
+        let app = router(state.clone()).into_make_service_with_connect_info::<SocketAddr>();
         let mut server = tokio::spawn(async move {
             axum::serve(listener, app)
                 .with_graceful_shutdown(async move {

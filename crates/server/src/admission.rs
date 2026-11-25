@@ -1,4 +1,5 @@
-//! Request admission: the distributed (Redis) limiter middleware and the in-process rate limiter.
+//! Request admission: the distributed (Redis) limiter middleware, the
+//! in-process rate limiter and the client address the limits count by.
 
 use super::*;
 
@@ -48,7 +49,9 @@ pub(crate) async fn distributed_admission(
     next.run(request).await
 }
 
-#[expect(dead_code, reason = "the sign-up, recovery and message limits use it")]
+/// Records one use of `key` and says whether it was allowed: at most `count`
+/// uses within the last `period`, counted in this process. A refused use is
+/// not recorded.
 pub(crate) fn allow_rate(state: &AppState, key: &str, count: usize, period: Duration) -> bool {
     let now = Instant::now();
     let mut limiter = match state.limiter.lock() {
@@ -67,4 +70,62 @@ pub(crate) fn allow_rate(state: &AppState, key: &str, count: usize, period: Dura
     }
     entries.push_back(now);
     true
+}
+
+/// Whether `key` already has `count` uses within the last `period`, the
+/// window of `allow_rate`, without recording one. A limit on failures asks
+/// this first and records each failure with `allow_rate`.
+pub(crate) fn rate_exhausted(state: &AppState, key: &str, count: usize, period: Duration) -> bool {
+    let now = Instant::now();
+    let limiter = match state.limiter.lock() {
+        Ok(value) => value,
+        Err(poisoned) => poisoned.into_inner(),
+    };
+    limiter.get(key).is_some_and(|entries| {
+        entries
+            .iter()
+            .filter(|instant| now.duration_since(**instant) <= period)
+            .count()
+            >= count
+    })
+}
+
+/// The client a request counts against for the limits (PROTOCOL "Client
+/// IP"): the TCP peer. A peer on a loopback or private address is a reverse
+/// proxy or tunnel in front of the server, so the client is the last valid
+/// address in X-Forwarded-For (the one that proxy added), else
+/// CF-Connecting-IP, else X-Real-IP, else the peer. A client that connects
+/// directly cannot pick its address with these headers.
+pub(crate) fn client_ip(peer: SocketAddr, headers: &HeaderMap) -> IpAddr {
+    let peer = peer.ip();
+    if !is_loopback_or_private(peer) {
+        return peer;
+    }
+    headers
+        .get_all("x-forwarded-for")
+        .iter()
+        .filter_map(|value| value.to_str().ok())
+        .flat_map(|value| value.split(','))
+        .filter_map(|entry| entry.trim().parse::<IpAddr>().ok())
+        .next_back()
+        .or_else(|| header_ip(headers, "cf-connecting-ip"))
+        .or_else(|| header_ip(headers, "x-real-ip"))
+        .unwrap_or(peer)
+}
+
+/// The address in header `name`, when it holds one.
+fn header_ip(headers: &HeaderMap, name: &str) -> Option<IpAddr> {
+    headers.get(name)?.to_str().ok()?.trim().parse().ok()
+}
+
+/// IPv4 loopback, private and link-local; IPv6 loopback, fc00::/7 and
+/// fe80::/10; and the IPv4-mapped forms of the IPv4 ones.
+fn is_loopback_or_private(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(ip) => ip.is_loopback() || ip.is_private() || ip.is_link_local(),
+        IpAddr::V6(ip) => match ip.to_ipv4_mapped() {
+            Some(mapped) => is_loopback_or_private(IpAddr::V4(mapped)),
+            None => ip.is_loopback() || ip.is_unique_local() || ip.is_unicast_link_local(),
+        },
+    }
 }

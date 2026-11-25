@@ -12,7 +12,6 @@ impl ApiError {
     pub(crate) fn new(status: StatusCode, message: &'static str) -> Self {
         Self { status, message }
     }
-    #[expect(dead_code, reason = "the authenticated routes use it")]
     pub(crate) fn unauthorized() -> Self {
         Self::new(StatusCode::UNAUTHORIZED, "Oturum geçersiz.")
     }
@@ -26,7 +25,6 @@ impl ApiError {
             "Dosya çok büyük (en fazla 100 MB).",
         )
     }
-    #[expect(dead_code, reason = "the routes that use the database use it")]
     pub(crate) fn internal() -> Self {
         Self::new(
             StatusCode::INTERNAL_SERVER_ERROR,
