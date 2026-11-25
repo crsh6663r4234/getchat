@@ -2,31 +2,7 @@
 
 use super::*;
 
-/// The tasks every server runs next to its listener: the media revocation
-/// reconciler and the upload sweeps. Both `serve` (the desktop's built-in
-/// server) and `run_standalone` (the server exe) start them once; dropping
-/// the value stops them.
-pub(crate) struct BackgroundTasks(pub(crate) Vec<tokio::task::JoinHandle<()>>);
-
-impl BackgroundTasks {
-    pub(crate) fn spawn(state: &AppState) -> Self {
-        Self(vec![
-            tokio::spawn(media_revocation::run(state.clone())),
-            tokio::spawn(run_unclaimed_upload_sweep(state.clone())),
-        ])
-    }
-}
-
-impl Drop for BackgroundTasks {
-    fn drop(&mut self) {
-        for task in &self.0 {
-            task.abort();
-        }
-    }
-}
-
 pub async fn serve(listener: tokio::net::TcpListener, state: AppState) -> std::io::Result<()> {
-    let _background = BackgroundTasks::spawn(&state);
     axum::serve(listener, router(state)).await
 }
 
@@ -56,21 +32,20 @@ pub async fn run_standalone(
             PathBuf::from(database_path)
                 .parent()
                 .unwrap_or_else(|| std::path::Path::new("."))
-                .join("ghostchat-attachments")
+                .join("muhabbet-uploads")
         });
-    let state = build_state_with_attachment_dir(db.clone(), attachment_dir).await;
-    // Started once, outside the rebind loop of `serve_standalone`.
-    let _background = BackgroundTasks::spawn(&state);
+    let mut state = build_state_with_attachment_dir(db, attachment_dir).await;
+    state.invite_code = invite_code_from_env();
     // `control` lives as long as this loop, so `wanted` never closes.
     let (control, mut signals) = self_update::ServeControl::new();
     if let Some(channel) = self_update {
-        let rooms = state.media_rooms.clone();
+        // This server relays no calls, so the self-update never waits for one.
         self_update::start(
-            db,
+            state.db.clone(),
             database_path.to_owned(),
             addr,
             control.clone(),
-            std::sync::Arc::new(move || rooms.any_active()),
+            Arc::new(|| false),
             channel,
         );
     }

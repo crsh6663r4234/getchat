@@ -11,13 +11,8 @@ pub(crate) async fn distributed_admission(
         return next.run(request).await;
     }
     match &state.distributed_limiter {
-        Err(_) => {
-            return ApiError::unavailable("Distributed admission is misconfigured.").into_response()
-        }
-        Ok(None) if state.require_redis => {
-            return ApiError::unavailable("Distributed admission is required but unavailable.")
-                .into_response()
-        }
+        Err(_) => return ApiError::unavailable().into_response(),
+        Ok(None) if state.require_redis => return ApiError::unavailable().into_response(),
         Ok(None) => {} // Compatibility mode, explicitly not distributed security.
         Ok(Some(limiter)) => {
             let subject = request
@@ -41,16 +36,11 @@ pub(crate) async fn distributed_admission(
                     Ok(_) => {
                         return ApiError::new(
                             StatusCode::TOO_MANY_REQUESTS,
-                            "Please slow down and try again.",
+                            "Çok fazla istek. Biraz sonra tekrar dene.",
                         )
                         .into_response()
                     }
-                    Err(_) => {
-                        return ApiError::unavailable(
-                            "Distributed admission could not be verified.",
-                        )
-                        .into_response()
-                    }
+                    Err(_) => return ApiError::unavailable().into_response(),
                 }
             }
         }
@@ -58,6 +48,7 @@ pub(crate) async fn distributed_admission(
     next.run(request).await
 }
 
+#[expect(dead_code, reason = "the sign-up, recovery and message limits use it")]
 pub(crate) fn allow_rate(state: &AppState, key: &str, count: usize, period: Duration) -> bool {
     let now = Instant::now();
     let mut limiter = match state.limiter.lock() {

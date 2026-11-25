@@ -22,7 +22,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let address: SocketAddr = env::var("GHOSTCHAT_BIND")
         .unwrap_or_else(|_| "0.0.0.0:38241".into())
         .parse()?;
-    let database = env::var("GHOSTCHAT_DATABASE").unwrap_or_else(|_| "muhabbet.sqlite".into());
+    // A GhostChat database named here is left alone for `muhabbet.sqlite`
+    // next to it; resolved first, so the self-update backups use it too.
+    let database = ghostchat_server::resolve_database_path(
+        &env::var("GHOSTCHAT_DATABASE").unwrap_or_else(|_| "muhabbet.sqlite".into()),
+    );
     // Only this standalone binary updates itself (Windows); the desktop's
     // built-in server calls `ghostchat_server::serve` and never does.
     let auto_update = env::var("GHOSTCHAT_AUTO_UPDATE").ok();

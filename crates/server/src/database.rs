@@ -1,8 +1,76 @@
-//! Opening the SQLite database, migrations and the pre-upgrade backups.
+//! Choosing and opening the SQLite database, migrations and the pre-upgrade
+//! backups.
 
 use super::*;
 
+/// The database file to open for the configured one. A GhostChat database
+/// is GhostChat's way back and is never opened: for one, this is
+/// `muhabbet.sqlite` in the same folder. Every GhostChat database has had a
+/// `conversations` table since its first migration (Muhabbet's is `convos`).
+pub fn resolve_database_path(configured: &str) -> String {
+    if !is_ghostchat_database(Path::new(configured)) {
+        return configured.to_owned();
+    }
+    let resolved = Path::new(configured)
+        .with_file_name("muhabbet.sqlite")
+        .to_string_lossy()
+        .into_owned();
+    tracing::warn!(
+        ghostchat = configured,
+        muhabbet = %resolved,
+        "bu bir GhostChat veritabanı; ona dokunulmuyor, Muhabbet aynı klasördeki muhabbet.sqlite dosyasını kullanıyor"
+    );
+    tracing::warn!(
+        ghostchat = configured,
+        muhabbet = %resolved,
+        "this is a GhostChat database; it is left untouched and Muhabbet uses muhabbet.sqlite in the same folder"
+    );
+    resolved
+}
+
+/// Whether `path` is a SQLite database with a `conversations` table. It is
+/// read through a read-only connection, so its bytes never change; a file
+/// that cannot be read is not a GhostChat database.
+fn is_ghostchat_database(path: &Path) -> bool {
+    use sqlx::{ConnectOptions, Connection};
+    if !path.is_file() {
+        return false;
+    }
+    let options = SqliteConnectOptions::new().filename(path).read_only(true);
+    let inspect = || {
+        // sqlx is async, and this runs before the server's runtime serves
+        // anything or outside a runtime: the check gets one of its own.
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .ok()?;
+        runtime.block_on(async {
+            let mut connection = options.connect().await.ok()?;
+            let tables = sqlx::query_scalar::<_, i64>(
+                "SELECT count(*) FROM sqlite_master WHERE type='table' AND name='conversations'",
+            )
+            .fetch_one(&mut connection)
+            .await
+            .ok();
+            let _ = connection.close().await;
+            tables
+        })
+    };
+    std::thread::scope(|scope| scope.spawn(inspect).join())
+        .ok()
+        .flatten()
+        .is_some_and(|tables| tables > 0)
+}
+
 pub async fn open_database(path: &str) -> Result<SqlitePool, sqlx::Error> {
+    open_database_with(path, &sqlx::migrate!("./migrations")).await
+}
+
+/// `open_database` with the given migrations instead of Muhabbet's.
+pub(crate) async fn open_database_with(
+    path: &str,
+    migrator: &sqlx::migrate::Migrator,
+) -> Result<SqlitePool, sqlx::Error> {
     let options = SqliteConnectOptions::new()
         .filename(path)
         .create_if_missing(true)
@@ -13,8 +81,7 @@ pub async fn open_database(path: &str) -> Result<SqlitePool, sqlx::Error> {
         .max_connections(8)
         .connect_with(options)
         .await?;
-    let migrator = sqlx::migrate!("./migrations");
-    backup_before_upgrade(&pool, path, &migrator).await?;
+    backup_before_upgrade(&pool, path, migrator).await?;
     migrator
         .run(&pool)
         .await
@@ -43,7 +110,7 @@ pub fn is_pre_upgrade_backup_error(error: &sqlx::Error) -> bool {
 
 /// Migrations from this version on cannot be run by an older server binary
 /// and have no reverse migration, so a backup is the only way back.
-pub(crate) const FIRST_ONE_WAY_MIGRATION: i64 = 25;
+pub(crate) const FIRST_ONE_WAY_MIGRATION: i64 = 2;
 
 /// Writes `<database>.pre-<first pending version>.bak` with `VACUUM INTO`
 /// before an upgrade that applies a one-way migration to a database that

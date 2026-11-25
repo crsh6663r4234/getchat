@@ -1,4 +1,4 @@
-//! The JSON error type every handler returns.
+//! The JSON error every handler returns: `{"error": "<Turkish text>"}`.
 
 use super::*;
 
@@ -6,70 +6,47 @@ use super::*;
 pub(crate) struct ApiError {
     pub(crate) status: StatusCode,
     pub(crate) message: &'static str,
-    /// A stable identifier for refusals a client must tell apart from other
-    /// errors with the same status (sent as `code` next to `error`).
-    pub(crate) code: Option<&'static str>,
 }
 
 impl ApiError {
     pub(crate) fn new(status: StatusCode, message: &'static str) -> Self {
-        Self {
-            status,
-            message,
-            code: None,
-        }
+        Self { status, message }
     }
-    pub(crate) fn with_code(mut self, code: &'static str) -> Self {
-        self.code = Some(code);
-        self
-    }
-    pub(crate) fn bad(message: &'static str) -> Self {
-        Self::new(StatusCode::BAD_REQUEST, message)
-    }
+    #[expect(dead_code, reason = "the authenticated routes use it")]
     pub(crate) fn unauthorized() -> Self {
-        Self::new(StatusCode::UNAUTHORIZED, "Invalid or expired session.")
-    }
-    pub(crate) fn forbidden() -> Self {
-        Self::new(
-            StatusCode::FORBIDDEN,
-            "You do not have access to this resource.",
-        )
+        Self::new(StatusCode::UNAUTHORIZED, "Oturum geçersiz.")
     }
     pub(crate) fn not_found() -> Self {
-        Self::new(StatusCode::NOT_FOUND, "The requested item was not found.")
+        Self::new(StatusCode::NOT_FOUND, "Bulunamadı.")
     }
-    pub(crate) fn conflict(message: &'static str) -> Self {
-        Self::new(StatusCode::CONFLICT, message)
-    }
+    #[expect(dead_code, reason = "the upload route uses it")]
     pub(crate) fn too_large() -> Self {
         Self::new(
             StatusCode::PAYLOAD_TOO_LARGE,
-            "Files must be 5 GB or smaller.",
+            "Dosya çok büyük (en fazla 100 MB).",
         )
     }
-    pub(crate) fn crypto_payload_too_large() -> Self {
-        Self::new(
-            StatusCode::PAYLOAD_TOO_LARGE,
-            "Cryptographic payloads must be 64 KB or smaller.",
-        )
-    }
+    #[expect(dead_code, reason = "the routes that use the database use it")]
     pub(crate) fn internal() -> Self {
         Self::new(
             StatusCode::INTERNAL_SERVER_ERROR,
-            "The server could not complete this request.",
+            "Sunucu bu isteği tamamlayamadı.",
         )
     }
-    pub(crate) fn unavailable(message: &'static str) -> Self {
-        Self::new(StatusCode::SERVICE_UNAVAILABLE, message)
+    pub(crate) fn unavailable() -> Self {
+        Self::new(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "Sunucu şu an hizmet veremiyor.",
+        )
     }
 }
 
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
-        let mut body = serde_json::json!({"error": self.message});
-        if let Some(code) = self.code {
-            body["code"] = code.into();
-        }
-        (self.status, Json(body)).into_response()
+        (
+            self.status,
+            Json(serde_json::json!({"error": self.message})),
+        )
+            .into_response()
     }
 }
