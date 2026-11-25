@@ -6,11 +6,23 @@ use super::*;
 pub(crate) struct PresenceRow {
     pub(crate) user_id: String,
     pub(crate) mode: String,
+    pub(crate) custom_status: Option<String>,
 }
 
 #[derive(Deserialize)]
 pub(crate) struct UpdatePresence {
     pub(crate) mode: String,
+    /// Absent = unchanged; null or blank = cleared.
+    #[serde(default, deserialize_with = "deserialize_some")]
+    pub(crate) custom_status: Option<Option<String>>,
+}
+
+fn deserialize_some<'de, D, T>(deserializer: D) -> Result<Option<T>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    T::deserialize(deserializer).map(Some)
 }
 
 pub(crate) async fn list_presence(
@@ -19,7 +31,7 @@ pub(crate) async fn list_presence(
 ) -> Result<Json<Vec<PresenceRow>>, ApiError> {
     let user = authenticate(&headers, &state).await?;
     let rows = sqlx::query_as::<_, PresenceRow>(
-        "SELECT u.id AS user_id, COALESCE(p.mode, 'online') AS mode FROM users u LEFT JOIN user_presence p ON p.user_id=u.id WHERE u.id=? OR EXISTS(SELECT 1 FROM friendships f WHERE (f.user_low=? AND f.user_high=u.id) OR (f.user_high=? AND f.user_low=u.id))",
+        "SELECT u.id AS user_id, COALESCE(p.mode, 'online') AS mode, p.custom_status AS custom_status FROM users u LEFT JOIN user_presence p ON p.user_id=u.id WHERE u.id=? OR EXISTS(SELECT 1 FROM friendships f WHERE (f.user_low=? AND f.user_high=u.id) OR (f.user_high=? AND f.user_low=u.id))",
     )
     .bind(&user.id)
     .bind(&user.id)
@@ -38,11 +50,14 @@ pub(crate) async fn list_presence(
             // A remembered account session is not an online application. Friends
             // see offline until at least one authenticated WebSocket is alive.
             // Invisible must look exactly like offline to everyone else.
-            if row.user_id != user.id
-                && (connected.get(&row.user_id).copied().unwrap_or(0) == 0
-                    || row.mode == "invisible")
-            {
-                row.mode = "offline".into();
+            if row.user_id != user.id {
+                if row.mode == "invisible" {
+                    row.custom_status = None;
+                }
+                if connected.get(&row.user_id).copied().unwrap_or(0) == 0 || row.mode == "invisible"
+                {
+                    row.mode = "offline".into();
+                }
             }
             row
         })
@@ -86,14 +101,15 @@ pub(crate) async fn broadcast_presence(
     user_id: &str,
     explicit_mode_change: bool,
 ) {
-    let saved_mode =
-        sqlx::query_scalar::<_, String>("SELECT mode FROM user_presence WHERE user_id=?")
-            .bind(user_id)
-            .fetch_optional(&state.db)
-            .await
-            .ok()
-            .flatten()
-            .unwrap_or_else(|| "online".into());
+    let (saved_mode, custom_status) = sqlx::query_as::<_, (String, Option<String>)>(
+        "SELECT mode, custom_status FROM user_presence WHERE user_id=?",
+    )
+    .bind(user_id)
+    .fetch_optional(&state.db)
+    .await
+    .ok()
+    .flatten()
+    .unwrap_or_else(|| ("online".into(), None));
     let connected = state
         .online_users
         .lock()
@@ -103,7 +119,7 @@ pub(crate) async fn broadcast_presence(
         > 0;
     let notify_friends = explicit_mode_change || saved_mode != "invisible";
     let mode = if connected {
-        saved_mode
+        saved_mode.clone()
     } else {
         "offline".into()
     };
@@ -116,15 +132,20 @@ pub(crate) async fn broadcast_presence(
     } else {
         mode.clone()
     };
+    let friend_status = if saved_mode == "invisible" {
+        None
+    } else {
+        custom_status.clone()
+    };
     if notify_friends {
         let _ = state.events.send(ServerEvent {
             recipients: friends,
-            event: serde_json::json!({"type":"presence_updated","user_id":user_id,"mode":friend_mode}),
+            event: serde_json::json!({"type":"presence_updated","user_id":user_id,"mode":friend_mode,"custom_status":friend_status}),
         });
     }
     let _ = state.events.send(ServerEvent {
         recipients: vec![user_id.to_owned()],
-        event: serde_json::json!({"type":"presence_updated","user_id":user_id,"mode":mode}),
+        event: serde_json::json!({"type":"presence_updated","user_id":user_id,"mode":mode,"custom_status":custom_status}),
     });
 }
 
@@ -135,19 +156,51 @@ pub(crate) async fn update_presence(
 ) -> Result<Json<PresenceRow>, ApiError> {
     let user = authenticate(&headers, &state).await?;
     let mode = request.mode.trim().to_ascii_lowercase();
-    if !matches!(mode.as_str(), "online" | "invisible" | "dnd") {
-        return Err(ApiError::bad("Presence must be online, invisible, or dnd."));
+    if !matches!(mode.as_str(), "online" | "idle" | "invisible" | "dnd") {
+        return Err(ApiError::bad(
+            "Presence must be online, idle, invisible, or dnd.",
+        ));
     }
+    // None = leave unchanged; Some(None) = clear; Some(Some(text)) = set.
+    let status_update = match request.custom_status {
+        None => None,
+        Some(None) => Some(None),
+        Some(Some(text)) => {
+            let text = text.trim();
+            if text.chars().count() > 80 {
+                return Err(ApiError::bad(
+                    "Custom status must be at most 80 characters.",
+                ));
+            }
+            Some((!text.is_empty()).then(|| text.to_owned()))
+        }
+    };
     sqlx::query("INSERT INTO user_presence(user_id,mode,updated_at) VALUES(?,?,strftime('%Y-%m-%dT%H:%M:%fZ','now')) ON CONFLICT(user_id) DO UPDATE SET mode=excluded.mode,updated_at=excluded.updated_at")
         .bind(&user.id)
         .bind(&mode)
         .execute(&state.db)
         .await
         .map_err(|_| ApiError::internal())?;
+    if let Some(status) = status_update {
+        sqlx::query("UPDATE user_presence SET custom_status=? WHERE user_id=?")
+            .bind(status)
+            .bind(&user.id)
+            .execute(&state.db)
+            .await
+            .map_err(|_| ApiError::internal())?;
+    }
+    let custom_status = sqlx::query_scalar::<_, Option<String>>(
+        "SELECT custom_status FROM user_presence WHERE user_id=?",
+    )
+    .bind(&user.id)
+    .fetch_one(&state.db)
+    .await
+    .map_err(|_| ApiError::internal())?;
     broadcast_presence(&state, &user.id, true).await;
     Ok(Json(PresenceRow {
         user_id: user.id,
         mode,
+        custom_status,
     }))
 }
 

@@ -4628,3 +4628,147 @@ async fn group_members_report_their_join_order() {
     };
     assert!(seq(&alice.id) < seq(&first.id) && seq(&first.id) < seq(&second.id));
 }
+
+async fn presence_row_seen_by(
+    app: &TestApp,
+    viewer: &TestUser,
+    subject: &TestUser,
+) -> serde_json::Value {
+    let rows: serde_json::Value = app
+        .request(reqwest::Method::GET, "/v1/me/presence", viewer)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    rows.as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["user_id"] == subject.id.as_str())
+        .unwrap()
+        .clone()
+}
+
+#[tokio::test]
+async fn presence_accepts_idle() {
+    use reqwest::{Method, StatusCode};
+    let app = TestApp::new().await;
+    let alice = app.user("alice").await;
+    let bob = app.user("bob").await;
+    app.befriend(&alice, &bob).await;
+    register_online_connection(&app.state, &alice.id);
+    let status = app
+        .request(Method::PUT, "/v1/me/presence", &alice)
+        .json(&serde_json::json!({"mode": "idle"}))
+        .send()
+        .await
+        .unwrap()
+        .status();
+    assert_eq!(status, StatusCode::OK);
+    let row = presence_row_seen_by(&app, &bob, &alice).await;
+    assert_eq!(row["mode"], "idle");
+}
+
+#[tokio::test]
+async fn presence_custom_status_roundtrip() {
+    use reqwest::{Method, StatusCode};
+    let app = TestApp::new().await;
+    let alice = app.user("alice").await;
+    let bob = app.user("bob").await;
+    app.befriend(&alice, &bob).await;
+    register_online_connection(&app.state, &alice.id);
+    let mut events = app.state.events.subscribe();
+    let response = app
+        .request(Method::PUT, "/v1/me/presence", &alice)
+        .json(&serde_json::json!({"mode": "online", "custom_status": "  🎮 oyunda  "}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let body: serde_json::Value = response.json().await.unwrap();
+    assert_eq!(body["custom_status"], "🎮 oyunda");
+    let mut seen_by_bob = None;
+    while let Ok(Ok(event)) = tokio::time::timeout(Duration::from_millis(500), events.recv()).await
+    {
+        if event.event["type"] == "presence_updated" && event.recipients.contains(&bob.id) {
+            seen_by_bob = Some(event.event["custom_status"].clone());
+        }
+    }
+    assert_eq!(seen_by_bob, Some(serde_json::json!("🎮 oyunda")));
+    let row = presence_row_seen_by(&app, &bob, &alice).await;
+    assert_eq!(row["custom_status"], "🎮 oyunda");
+    // Omitted field leaves it unchanged.
+    app.request(Method::PUT, "/v1/me/presence", &alice)
+        .json(&serde_json::json!({"mode": "dnd"}))
+        .send()
+        .await
+        .unwrap();
+    let row = presence_row_seen_by(&app, &bob, &alice).await;
+    assert_eq!(row["mode"], "dnd");
+    assert_eq!(row["custom_status"], "🎮 oyunda");
+    // Empty (or whitespace) clears it.
+    app.request(Method::PUT, "/v1/me/presence", &alice)
+        .json(&serde_json::json!({"mode": "dnd", "custom_status": "   "}))
+        .send()
+        .await
+        .unwrap();
+    let row = presence_row_seen_by(&app, &bob, &alice).await;
+    assert!(row["custom_status"].is_null());
+    // 81 characters is too long; 80 is fine.
+    let too_long = app
+        .request(Method::PUT, "/v1/me/presence", &alice)
+        .json(&serde_json::json!({"mode": "online", "custom_status": "ğ".repeat(81)}))
+        .send()
+        .await
+        .unwrap()
+        .status();
+    assert_eq!(too_long, StatusCode::BAD_REQUEST);
+    let ok = app
+        .request(Method::PUT, "/v1/me/presence", &alice)
+        .json(&serde_json::json!({"mode": "online", "custom_status": "ğ".repeat(80)}))
+        .send()
+        .await
+        .unwrap()
+        .status();
+    assert_eq!(ok, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn presence_custom_status_hidden_when_invisible() {
+    use reqwest::Method;
+    let app = TestApp::new().await;
+    let alice = app.user("alice").await;
+    let bob = app.user("bob").await;
+    app.befriend(&alice, &bob).await;
+    register_online_connection(&app.state, &alice.id);
+    let mut events = app.state.events.subscribe();
+    app.request(Method::PUT, "/v1/me/presence", &alice)
+        .json(&serde_json::json!({"mode": "invisible", "custom_status": "gizli"}))
+        .send()
+        .await
+        .unwrap();
+    let mut seen_by_bob = None;
+    let mut seen_by_alice = None;
+    while let Ok(Ok(event)) = tokio::time::timeout(Duration::from_millis(500), events.recv()).await
+    {
+        if event.event["type"] != "presence_updated" {
+            continue;
+        }
+        if event.recipients.contains(&bob.id) {
+            seen_by_bob = Some(event.event.clone());
+        }
+        if event.recipients.contains(&alice.id) {
+            seen_by_alice = Some(event.event.clone());
+        }
+    }
+    let seen_by_bob = seen_by_bob.unwrap();
+    assert_eq!(seen_by_bob["mode"], "offline");
+    assert!(seen_by_bob["custom_status"].is_null());
+    assert_eq!(seen_by_alice.unwrap()["custom_status"], "gizli");
+    let row = presence_row_seen_by(&app, &bob, &alice).await;
+    assert_eq!(row["mode"], "offline");
+    assert!(row["custom_status"].is_null());
+    let own = presence_row_seen_by(&app, &alice, &alice).await;
+    assert_eq!(own["custom_status"], "gizli");
+}
