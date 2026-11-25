@@ -90,7 +90,7 @@
 - **Delete** from `crates/server/src/`: `account_data.rs`, `attachments.rs`, `auth.rs`, `conversations.rs`, `crypto_devices.rs`, `crypto_events.rs`, `crypto_lock.rs`, `device_proof.rs`, `group_invites.rs`, `group_membership.rs`, `media_relay.rs`, `media_revocation.rs`, `messages.rs`, `planner.rs`, `social.rs`, `users.rs`, `voice.rs`, `websocket.rs`, `tests.rs`.
   - Also delete every file in `crates/server/migrations/`.
   - Phase 2 brings `media_relay.rs` back from `main`.
-- **Create:** `crates/server/migrations/0001_muhabbet.sql`, `crates/server/src/text.rs`, `crates/server/src/secrets.rs`, `crates/server/src/tests/mod.rs`, `tests/basics.rs`, `tests/database.rs`.
+- **Create:** `crates/server/migrations/0001_muhabbet.sql`, `crates/server/src/text.rs`, `crates/server/src/secrets.rs`, `crates/server/src/tests/mod.rs`, `crates/server/src/tests/basics.rs`, `crates/server/src/tests/database.rs`. In this plan, `tests/<name>.rs` always means `crates/server/src/tests/<name>.rs`, the crate's unit-test modules; `crates/server/tests/` holds only `sqlite_version.rs`.
 - **Modify:**
   - `lib.rs`: modules and the router. `/health` is unchanged. Add `GET /api/info`, a fallback 404 and CORS per PROTOCOL. Keep the `distributed_admission` layer.
   - `app_state.rs`, `api_error.rs`.
@@ -237,7 +237,7 @@
   - `upload_roundtrip_png_is_inline`: type `image/png`, nosniff, the immutable cache header and CSP, no `Content-Disposition`.
   - `upload_pdf_is_an_attachment`.
   - `upload_keeps_a_safe_extension_only`:
-    - `X-File-Name` `..%2F..%2Fx.EXE` is stored as `….exe` with the name cleaned;
+    - `X-File-Name` `..%2F..%2Fx.EXE` is stored as `….exe`, and the answer's `name` is `x.EXE`: the part after the last `/` or `\`, then `clean(…, 120)`;
     - `a.tar.gz` → `.gz`;
     - `noext` → no extension.
   - `upload_decodes_the_file_name`: `%C3%A7i%C3%A7ek.png` → `çiçek.png`.
@@ -254,7 +254,7 @@
 - Create: `crates/server/src/hub.rs`, `ws.rs`, `profile.rs`, `crates/server/src/tests/ws.rs`.
 - Modify: `lib.rs`, `app_state.rs` (`hub: hub::Hub`), `model.rs`.
 - Test helpers in `tests/mod.rs`:
-  - `TestServer::register(name) -> (String /*token*/, i64 /*id*/)`
+  - `TestServer::register(name) -> (String /*token*/, i64 /*id*/)`. Each call sends its own `X-Forwarded-For` address, so tests that need more than ten users never meet the sign-up limit.
   - `TestServer::insert_friendship(a, b, status)` (raw SQL)
   - `TestServer::ws(token) -> TestSocket`, which connects to `/ws` and sends the auth frame
   - `TestServer::ws_raw() -> TestSocket`
@@ -370,7 +370,7 @@
   - `remove_is_owner_only`.
   - `edit_posts_renamed_and_follows_the_icon_rules`.
   - `close_convo_hides_it_for_the_sender_only`.
-  - `unread_and_mentions_counts`: `@ayşe` counts for `Ayşe` and `@irem` for `İrem`; own messages never count.
+  - `unread_and_mentions_counts`: `@ayşe` counts for `Ayşe`, `@irem` for `İrem` and `@Ayşe, bak` for `Ayşe`; `@ayşe2` and `mail@ayşe.com` do not count for `Ayşe`; own messages never count.
 - [ ] **Steps 2–5** → commit `feat(server): direct messages and groups`.
 
 ### Task 7: Messages
@@ -451,7 +451,7 @@
 - **Delete** from `scripts/`: `test-main-logic.cjs`, `test-ui-translations.cjs`, `test-theme-tokens.cjs`, `test-watch-party.cjs`, `test-ghost-share.cjs`, `test-voice-gate.cjs`, `test-audio-browser.cjs`, `test-audio-processing-plan.cjs`, `test-audio-routing.cjs`, `test-server-media.cjs`, `test-media-relay.cjs`, `visual-check.cjs`, `benchmark-denoisers.cjs`, `Test-GhostChatMedia.ps1`.
 - **Create:**
   - from the client source: `index.html`, `styles.css`, `ui.js`, `sounds.js`, `emoji.js`, `markdown.js`, `main.js`;
-  - new: `crates/desktop/ui/session.js`, `scripts/dev-web.cjs`, `scripts/test-muhabbet-ui.cjs`.
+  - new: `crates/desktop/ui/session.js`, `crates/desktop/ui/text.js`, `scripts/dev-web.cjs`, `scripts/test-muhabbet-ui.cjs`.
 - **Modify:** `crates/desktop/tauri.conf.json`, CSP only.
   - `img-src 'self' asset: http://asset.localhost data: blob: https: http://127.0.0.1:*`
   - `media-src 'self' asset: http://asset.localhost blob: https: http://127.0.0.1:*`
@@ -476,7 +476,10 @@
     3. With a saved key, `POST /api/recover`: ok → `saveToken` → `app`; 401 → `clearKey` → `login`; 429 or a network error → `login` with the message, and the key is kept.
     4. Otherwise → `login`.
   - `mergeUsers(map, users)`: adds and replaces by `id`.
-- **`markdown.js`** exports `plainText(text)`. Move it there from `main.js`.
+- **`text.js`** is pure and imports nothing (`markdown.js` imports `ui.js`, so Node tests cannot load it):
+  - `plainText(text)`, moved from `main.js`;
+  - `nameKey(s)`: as in PROTOCOL (`toLowerCase()`, `ı` → `i`, U+0307 removed);
+  - `mentionsName(text, name) -> bool`: the PROTOCOL mention rule. `main.js`'s `mentionsMe` uses it, so the highlight matches the server's `mentions` count.
 - **`main.js` changes from the client source** (nothing else changes):
   - **Server base.** In Tauri: `chooseServer(localStorage[SERVER_KEY], await invoke('api_base'))`. In a browser: `location.origin`.
   - **Screens.** The app starts through `startSession`.
@@ -488,7 +491,7 @@
     - After the first sign-up, one dismissible tip: `Anahtarın Ayarlar → Hesabım'da. Başka bilgisayarda açmak için lazım.`
     - The link `Hesabım var` shows the field `Anahtarın` (placeholder `MUH1-…`) and the button `Gir`.
     - When a key is saved for this server: the button `Kayıtlı hesabınla gir`, and the link `Bu bilgisayardan unut`, which deletes the key after the confirm `Anahtarını bir yere kaydetmediysen bu hesaba bir daha giremezsin.`
-    - Below the form: `Sunucu: <host> · Değiştir`.
+    - Below the form, in Tauri only: `Sunucu: <host> · Değiştir`.
   - **Server dialog `openServerDialog()`** (Task 10 reuses it):
     - an address field;
     - `Bu bilgisayar`, which saves `LOCAL_SENTINEL`;
@@ -504,9 +507,10 @@
 - **`scripts/dev-web.cjs <port> <serverBase>`:** serves `crates/desktop/ui` and proxies `/api`, `/uploads`, `/ws` (upgrade) and `/health` to `serverBase`. Node built-ins only.
 - [ ] **Step 1: Write the failing tests** in `scripts/test-muhabbet-ui.cjs`. The helpers are imported through temp `.mjs` copies, so this works on Node 22 without flags.
   - `index.html` has no inline script, no `on…=` attribute and only local `src`/`href`.
-  - Every id that `main.js` looks up with `$('#…')` exists in `index.html`.
+  - Every id that `main.js` looks up with `$('#…')` exists in `index.html` or is created by `main.js` itself (`id: '…'` in an `h()` call).
   - The CSP in `tauri.conf.json` has the `img-src` and `media-src` above and no `'unsafe-inline'` in `script-src`.
   - `plainText('a ||gizli|| **b**') === 'a ▮▮▮ b'`.
+  - `mentionsName`: `('@İrem selam', 'irem')` and `('@ayşe, bak', 'Ayşe')` are true; `('@ayşe2', 'ayşe')` and `('mail@ayşe.com', 'ayşe')` are false.
   - `chooseServer` cases:
     - sentinel → local;
     - `null`, `http://127.0.0.1:38241` and `https://185.158.151.179/` → default;
