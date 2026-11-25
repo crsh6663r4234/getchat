@@ -1,5 +1,7 @@
 # GhostChat becomes Muhabbet Implementation Plan
 
+> **Superseded (2026-11-25):** closed after Task 2, when the owner asked for the server to be rewritten as well. The work continues in `2026-11-25-muhabbet-phase1.md` and the later phase plans.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Ship release 6.0.0 in which the GhostChat desktop app is replaced by the Muhabbet client (name, look, features), running on the unchanged GhostChat server, update and voice engine, with a fresh empty database.
