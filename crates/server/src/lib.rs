@@ -29,6 +29,7 @@ mod secrets;
 pub mod self_update;
 mod startup;
 mod text;
+mod uploads;
 
 use admission::*;
 use api_error::*;
@@ -82,6 +83,11 @@ pub fn router(state: AppState) -> Router {
         .route("/api/logout", post(accounts::logout))
         .route("/api/me", get(accounts::me))
         .route("/api/me/recovery-key", post(accounts::rotate_recovery_key))
+        .route(
+            "/api/upload",
+            post(uploads::upload).layer(DefaultBodyLimit::disable()),
+        )
+        .route("/uploads/*name", get(uploads::download))
         .fallback(|| async { ApiError::not_found() })
         .layer(DefaultBodyLimit::max(96 * 1024))
         .layer(axum::middleware::from_fn_with_state(

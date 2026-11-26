@@ -43,7 +43,6 @@ pub(crate) fn is_reaction_emoji(s: &str) -> bool {
 
 /// Whether `s` has the shape of an upload url,
 /// `^/uploads/[a-f0-9]{32}(\.[a-z0-9]{1,8})?$`. It does not look for the file.
-#[cfg_attr(not(test), expect(dead_code, reason = "the protocol handlers use it"))]
 pub(crate) fn is_upload_url(s: &str) -> bool {
     let Some(name) = s.strip_prefix("/uploads/") else {
         return false;

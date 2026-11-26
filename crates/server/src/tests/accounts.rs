@@ -19,7 +19,7 @@ const PALETTE: [&str; 8] = [
 
 /// A forwarded client address no other request of this test binary uses,
 /// so tests that are not about the limits never meet one.
-fn fresh_ip() -> String {
+pub(super) fn fresh_ip() -> String {
     static NEXT: AtomicU32 = AtomicU32::new(1);
     let n = NEXT.fetch_add(1, Ordering::Relaxed);
     format!("198.18.{}.{}", (n >> 8) & 0xff, n & 0xff)
@@ -64,7 +64,7 @@ async fn register(server: &TestServer, body: Value) -> (reqwest::StatusCode, Val
 }
 
 /// Signs `name` up; the answer must be 200.
-async fn sign_up(server: &TestServer, name: &str) -> Value {
+pub(super) async fn sign_up(server: &TestServer, name: &str) -> Value {
     let (status, answer) = register(server, json!({ "name": name })).await;
     assert_eq!(status, reqwest::StatusCode::OK, "{answer}");
     answer

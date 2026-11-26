@@ -20,7 +20,7 @@ serde_json = "1.0.154"
 sha2 = "0.10.9"
 sqlx = { version = "0.8.6", default-features = false, features = ["runtime-tokio", "sqlite", "macros", "migrate"] }
 tokio = { version = "1.53.3", features = ["macros", "rt-multi-thread", "net", "sync", "time", "signal", "fs", "io-util"] }
-tower-http = { version = "0.5.2", features = ["cors", "limit"] }
+tower-http = { version = "0.5.2", features = ["cors", "fs", "limit"] }
 tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
 uuid = { version = "1.28.0", features = ["v4", "serde"] }
@@ -30,3 +30,9 @@ uuid = { version = "1.28.0", features = ["v4", "serde"] }
 # vendor/libsqlite3-sys/GHOSTCHAT_PATCH.md before changing or removing this.
 [patch.crates-io]
 libsqlite3-sys = { path = "vendor/libsqlite3-sys" }
+
+# Debug Argon2 costs ~0.35 s per sign-up and the tests register many users.
+[profile.dev.package.argon2]
+opt-level = 3
+[profile.dev.package.blake2]
+opt-level = 3

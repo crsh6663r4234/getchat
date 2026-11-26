@@ -18,7 +18,6 @@ impl ApiError {
     pub(crate) fn not_found() -> Self {
         Self::new(StatusCode::NOT_FOUND, "Bulunamadı.")
     }
-    #[expect(dead_code, reason = "the upload route uses it")]
     pub(crate) fn too_large() -> Self {
         Self::new(
             StatusCode::PAYLOAD_TOO_LARGE,

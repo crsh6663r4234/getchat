@@ -7,6 +7,7 @@ mod accounts;
 mod admission;
 mod basics;
 mod database;
+mod uploads;
 
 /// A new, empty folder in the system temp folder.
 pub(crate) fn temp_dir(purpose: &str) -> PathBuf {
@@ -66,7 +67,6 @@ impl TestServer {
         &self.state
     }
 
-    #[expect(dead_code, reason = "the upload tests use it")]
     pub(crate) fn attachment_dir(&self) -> &Path {
         &self.state.attachment_dir
     }

@@ -6,7 +6,6 @@ use super::*;
 pub struct AppState {
     pub(crate) db: SqlitePool,
     /// Where uploads are stored.
-    #[cfg_attr(not(test), expect(dead_code, reason = "the upload route reads it"))]
     pub(crate) attachment_dir: PathBuf,
     /// Sign-up asks for this code when it is set (GHOSTCHAT_INVITE_CODE).
     pub(crate) invite_code: Option<String>,
