@@ -23,13 +23,16 @@ mod admission;
 mod api_error;
 mod app_state;
 mod database;
+mod hub;
 mod model;
+mod profile;
 pub mod ratelimit;
 mod secrets;
 pub mod self_update;
 mod startup;
 mod text;
 mod uploads;
+mod ws;
 
 use admission::*;
 use api_error::*;
@@ -88,6 +91,7 @@ pub fn router(state: AppState) -> Router {
             post(uploads::upload).layer(DefaultBodyLimit::disable()),
         )
         .route("/uploads/*name", get(uploads::download))
+        .route("/ws", get(ws::upgrade))
         .fallback(|| async { ApiError::not_found() })
         .layer(DefaultBodyLimit::max(96 * 1024))
         .layer(axum::middleware::from_fn_with_state(

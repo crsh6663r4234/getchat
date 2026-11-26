@@ -17,8 +17,9 @@ pub struct AppState {
     /// GHOSTCHAT_REQUIRE_REDIS=1, read once at startup.
     pub(crate) require_redis: bool,
     /// The WebSocket timings of `/ws`.
-    #[expect(dead_code, reason = "the WebSocket route reads it")]
     pub(crate) keepalive: Keepalive,
+    /// The live WebSocket connections.
+    pub(crate) hub: hub::Hub,
 }
 
 /// Server-side WebSocket timings. Tunnels such as Cloudflare close a
@@ -26,7 +27,6 @@ pub struct AppState {
 /// `interval`, and closes a socket that has sent nothing (not even a pong)
 /// for `timeout`. A new socket has `auth` to send its first frame.
 #[derive(Clone, Copy, Debug)]
-#[expect(dead_code, reason = "the WebSocket route reads it")]
 pub(crate) struct Keepalive {
     pub(crate) interval: Duration,
     pub(crate) timeout: Duration,
@@ -70,6 +70,7 @@ pub async fn build_state_with_attachment_dir(db: SqlitePool, attachment_dir: Pat
         distributed_limiter: ratelimit::RateLimiter::from_env(),
         require_redis: env::var("GHOSTCHAT_REQUIRE_REDIS").as_deref() == Ok("1"),
         keepalive: Keepalive::default(),
+        hub: hub::Hub::default(),
     }
 }
 

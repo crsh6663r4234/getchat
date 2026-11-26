@@ -21,10 +21,6 @@ use tokio::sync::OwnedSemaphorePermit;
 pub(crate) struct UserRow {
     pub(crate) id: i64,
     pub(crate) name: String,
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "the handlers that compare names read it")
-    )]
     pub(crate) name_key: String,
     pub(crate) color: String,
     pub(crate) avatar: Option<String>,
@@ -35,7 +31,8 @@ pub(crate) struct UserRow {
 }
 
 /// The columns of a `UserRow`, in a query on `users`.
-const USER_COLUMNS: &str = "users.id, users.name, users.name_key, users.color, users.avatar, \
+pub(crate) const USER_COLUMNS: &str =
+    "users.id, users.name, users.name_key, users.color, users.avatar, \
      users.about, users.custom_status, users.status_pref, users.created_at";
 
 /// The colors sign-up picks from when it is given none.
@@ -62,7 +59,6 @@ pub(crate) fn bearer(headers: &HeaderMap) -> Option<&str> {
 
 /// The user of session `token`, None for an unknown token. A database
 /// failure is logged and reads as None too.
-#[cfg_attr(not(test), expect(dead_code, reason = "the WebSocket route uses it"))]
 pub(crate) async fn user_by_token(db: &SqlitePool, token: &str) -> Option<UserRow> {
     session_user(db, token).await.unwrap_or_else(|error| {
         tracing::error!(%error, "could not look up a session");
@@ -381,7 +377,7 @@ async fn insert_session<'e>(
     Ok(token)
 }
 
-async fn user_by_id<'e>(
+pub(crate) async fn user_by_id<'e>(
     db: impl sqlx::SqliteExecutor<'e>,
     id: i64,
 ) -> Result<Option<UserRow>, sqlx::Error> {

@@ -31,3 +31,6 @@ uuid.workspace = true
 [dev-dependencies]
 # The self-update tests sign test builds with it.
 ed25519-dalek = { version = "2.2.0", default-features = false, features = ["std"] }
+# The WebSocket tests talk to the server with a real client.
+futures-util = { version = "0.3.34", default-features = false, features = ["sink", "std"] }
+tokio-tungstenite = "0.24.0"

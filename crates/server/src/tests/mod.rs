@@ -8,6 +8,7 @@ mod admission;
 mod basics;
 mod database;
 mod uploads;
+mod ws;
 
 /// A new, empty folder in the system temp folder.
 pub(crate) fn temp_dir(purpose: &str) -> PathBuf {
@@ -76,4 +77,131 @@ impl Drop for TestServer {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.dir);
     }
+}
+
+use futures_util::{SinkExt, StreamExt};
+use serde_json::{json, Value};
+use tokio_tungstenite::{
+    tungstenite::{protocol::frame::coding::CloseCode, Message},
+    MaybeTlsStream, WebSocketStream,
+};
+
+impl TestServer {
+    /// Signs `name` up from a client address of its own (so tests that need
+    /// many users never meet the sign-up limit): the token and the user id.
+    pub(crate) async fn register(&self, name: &str) -> (String, i64) {
+        let answer = accounts::sign_up(self, name).await;
+        (
+            answer["token"].as_str().unwrap().to_owned(),
+            answer["user"]["id"].as_i64().unwrap(),
+        )
+    }
+
+    /// A friendship row between `a` and `b` (the smaller id goes first;
+    /// `a` is the requester).
+    pub(crate) async fn insert_friendship(&self, a: i64, b: i64, status: &str) {
+        sqlx::query(
+            "INSERT INTO friendships (a, b, status, requester, created_at) VALUES (?, ?, ?, ?, ?)",
+        )
+        .bind(a.min(b))
+        .bind(a.max(b))
+        .bind(status)
+        .bind(a)
+        .bind(now_ms())
+        .execute(&self.state.db)
+        .await
+        .unwrap();
+    }
+
+    /// A WebSocket to `/ws` that has not sent anything yet.
+    pub(crate) async fn ws_raw(&self) -> TestSocket {
+        let url = format!("ws{}/ws", self.base.strip_prefix("http").unwrap());
+        let (stream, _) = tokio_tungstenite::connect_async(url).await.unwrap();
+        TestSocket { stream }
+    }
+
+    /// A WebSocket to `/ws` that has sent the auth frame for `token`.
+    pub(crate) async fn ws(&self, token: &str) -> TestSocket {
+        let mut socket = self.ws_raw().await;
+        socket.send(json!({ "type": "auth", "token": token })).await;
+        socket
+    }
+}
+
+pub(crate) struct TestSocket {
+    stream: WebSocketStream<MaybeTlsStream<tokio::net::TcpStream>>,
+}
+
+impl TestSocket {
+    pub(crate) async fn send(&mut self, message: Value) {
+        self.stream
+            .send(Message::text(message.to_string()))
+            .await
+            .unwrap();
+    }
+
+    /// Sends `text` as one frame; false when the server had already gone.
+    pub(crate) async fn send_text(&mut self, text: String) -> bool {
+        self.stream.send(Message::text(text)).await.is_ok()
+    }
+
+    /// Waits up to 2 s for a frame whose `type` is `kind`, skipping others.
+    pub(crate) async fn next_event(&mut self, kind: &str) -> Value {
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(2);
+        loop {
+            let frame = tokio::time::timeout_at(deadline, self.stream.next())
+                .await
+                .unwrap_or_else(|_| panic!("no `{kind}` event within 2 s"));
+            match frame {
+                Some(Ok(Message::Text(text))) => {
+                    let value: Value = serde_json::from_str(&text).unwrap();
+                    if value["type"] == kind {
+                        return value;
+                    }
+                }
+                Some(Ok(Message::Close(frame))) => {
+                    panic!("closed while waiting for `{kind}`: {frame:?}")
+                }
+                Some(Ok(_)) => {}
+                other => panic!("connection ended while waiting for `{kind}`: {other:?}"),
+            }
+        }
+    }
+
+    /// Panics when a `kind` event arrives within `ms` milliseconds.
+    pub(crate) async fn no_event(&mut self, kind: &str, ms: u64) {
+        let deadline = tokio::time::Instant::now() + Duration::from_millis(ms);
+        while let Ok(Some(Ok(frame))) = tokio::time::timeout_at(deadline, self.stream.next()).await
+        {
+            if let Message::Text(text) = frame {
+                let value: Value = serde_json::from_str(&text).unwrap();
+                assert!(value["type"] != kind, "unexpected `{kind}` event: {value}");
+            }
+        }
+    }
+
+    /// Reads until the connection ends (at most 5 s) and returns the code of
+    /// the close frame the server sent, None when it sent none.
+    pub(crate) async fn close_code(&mut self) -> Option<u16> {
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+        loop {
+            match tokio::time::timeout_at(deadline, self.stream.next())
+                .await
+                .expect("the connection stayed open for 5 s")
+            {
+                Some(Ok(Message::Close(frame))) => return frame.map(|f| code_number(f.code)),
+                Some(Ok(_)) => {}
+                _ => return None,
+            }
+        }
+    }
+
+    /// Closes the connection from the client side.
+    pub(crate) async fn close(mut self) {
+        let _ = self.stream.close(None).await;
+    }
+}
+
+fn code_number(code: CloseCode) -> u16 {
+    u16::from(code)
 }

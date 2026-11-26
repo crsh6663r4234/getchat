@@ -290,7 +290,6 @@ pub(crate) async fn download(
 }
 
 /// Whether `url` is an upload url whose file is in the upload folder.
-#[cfg_attr(not(test), expect(dead_code, reason = "the protocol handlers use it"))]
 pub(crate) fn upload_exists(state: &AppState, url: &str) -> bool {
     text::is_upload_url(url)
         && url
