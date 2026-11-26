@@ -236,7 +236,6 @@ pub(crate) async fn public_convo(state: &AppState, convo_id: i64, viewer_id: i64
 }
 
 /// The member user objects of a conversation as `viewer_id` sees them.
-#[expect(dead_code, reason = "the conversation handlers use it")]
 pub(crate) async fn convo_users(state: &AppState, convo_id: i64, viewer_id: i64) -> Vec<Value> {
     let ids: Vec<i64> = logged(
         "conversation members",
@@ -264,6 +263,113 @@ pub(crate) async fn broadcast_user(state: &AppState, user_id: i64) {
         if state.hub.is_online(id) {
             let event = json!({ "type": "userUpdated", "user": public_user(state, &row, id) });
             state.hub.send_user(id, &event);
+        }
+    }
+}
+
+/// Sends `convoUpdated {convo, users, open?}` to every connection of
+/// `user_id`, with the convo and the member users as that user sees them
+/// (read from the current state). `open` asks the client to show it.
+pub(crate) async fn send_convo_updated(state: &AppState, convo_id: i64, user_id: i64, open: bool) {
+    let Some(convo) = public_convo(state, convo_id, user_id).await else {
+        return;
+    };
+    let mut event = json!({
+        "type": "convoUpdated",
+        "convo": convo,
+        "users": convo_users(state, convo_id, user_id).await,
+    });
+    if open {
+        event["open"] = json!(true);
+    }
+    state.hub.send_user(user_id, &event);
+}
+
+/// The longest reply text, in characters.
+const REPLY_TEXT: usize = 200;
+
+type MessageRow = (
+    i64,
+    i64,
+    i64,
+    String,
+    String,
+    String,
+    Option<i64>,
+    Option<i64>,
+    bool,
+    i64,
+);
+
+/// The Message object, None when the message does not exist (or the
+/// database failed, after logging).
+pub(crate) async fn public_message(db: &SqlitePool, message_id: i64) -> Option<Value> {
+    let row = sqlx::query_as::<_, MessageRow>(
+        "SELECT id, convo_id, user_id, kind, text, attachments, reply_to, edited_at, pinned,          created_at FROM messages WHERE id = ?",
+    )
+    .bind(message_id)
+    .fetch_optional(db)
+    .await;
+    let (id, convo_id, user_id, kind, text, attachments, reply_to, edited_at, pinned, created_at) =
+        logged("a message", row)?;
+    let reply = match reply_to {
+        None => Value::Null,
+        Some(reply_id) => reply_object(db, reply_id).await,
+    };
+    let reactions: Vec<(String, i64)> = logged(
+        "reactions",
+        sqlx::query_as("SELECT emoji, user_id FROM reactions WHERE message_id = ? ORDER BY rowid")
+            .bind(id)
+            .fetch_all(db)
+            .await,
+    );
+    let mut grouped: Vec<(String, Vec<i64>)> = Vec::new();
+    for (emoji, reactor) in reactions {
+        match grouped.iter_mut().find(|(known, _)| *known == emoji) {
+            Some((_, users)) => users.push(reactor),
+            None => grouped.push((emoji, vec![reactor])),
+        }
+    }
+    let reactions: Vec<Value> = grouped
+        .into_iter()
+        .map(|(emoji, users)| json!({ "emoji": emoji, "users": users }))
+        .collect();
+    Some(json!({
+        "id": id,
+        "convoId": convo_id,
+        "userId": user_id,
+        "kind": kind,
+        "text": text,
+        "attachments": serde_json::from_str::<Value>(&attachments).unwrap_or_else(|_| json!([])),
+        "reply": reply,
+        "editedAt": edited_at,
+        "pinned": pinned,
+        "createdAt": created_at,
+        "reactions": reactions,
+    }))
+}
+
+/// `{id, userId, text, hasAttachments}` for a message that still exists,
+/// else `{id, deleted: true}`.
+async fn reply_object(db: &SqlitePool, reply_id: i64) -> Value {
+    let row: Option<(i64, String, String)> = logged(
+        "a reply",
+        sqlx::query_as("SELECT user_id, text, attachments FROM messages WHERE id = ?")
+            .bind(reply_id)
+            .fetch_optional(db)
+            .await,
+    );
+    match row {
+        None => json!({ "id": reply_id, "deleted": true }),
+        Some((user_id, text, attachments)) => {
+            let has_attachments = serde_json::from_str::<Vec<Value>>(&attachments)
+                .map_or(false, |list| !list.is_empty());
+            json!({
+                "id": reply_id,
+                "userId": user_id,
+                "text": text.chars().take(REPLY_TEXT).collect::<String>(),
+                "hasAttachments": has_attachments,
+            })
         }
     }
 }
