@@ -500,3 +500,40 @@ async fn unread_and_mentions_counts() {
     assert_eq!(init["convos"][0]["unread"], 0);
     assert_eq!(init["convos"][0]["mentions"], 0);
 }
+
+#[tokio::test]
+async fn a_huge_user_list_is_capped() {
+    let server = TestServer::start().await;
+    let (mut a, id_a) = online(&server, "Ayse").await;
+    let mut friends = Vec::new();
+    for n in 0..12 {
+        let (_, id) = server.register(&format!("Dost{n}")).await;
+        befriend(&server, id_a, id).await;
+        friends.push(id);
+    }
+    // 12 friends, then thousands of unknown ids and repeats.
+    let mut ids: Vec<i64> = friends.clone();
+    ids.extend((0..5000).map(|n| 100_000 + n % 7));
+    let started = std::time::Instant::now();
+    a.send(json!({ "type": "createGroup", "userIds": ids, "forceGroup": true }))
+        .await;
+    let convo = a.next_event("convoUpdated").await;
+    assert_eq!(members(&convo["convo"]).len(), 10);
+    // Only the first entries are looked at: friends past them are dropped.
+    let mut late: Vec<i64> = vec![100_000; 4000];
+    late.push(friends[0]);
+    let convo_id = convo["convo"]["id"].as_i64().unwrap();
+    a.send(json!({ "type": "groupAdd", "convoId": convo_id, "userIds": late }))
+        .await;
+    a.no_event("convoUpdated", 200).await;
+    assert_eq!(count(&server, "convo_members").await, 10);
+    // Repeats of one friend add that friend once.
+    let (_, extra) = online(&server, "Ekstra").await;
+    befriend(&server, id_a, extra).await;
+    let small = group(&mut a, &[friends[0]]).await;
+    a.send(json!({ "type": "groupAdd", "convoId": small["id"], "userIds": vec![extra; 5000] }))
+        .await;
+    let update = a.next_event("convoUpdated").await;
+    assert_eq!(members(&update["convo"]).len(), 3);
+    assert!(started.elapsed() < Duration::from_secs(2));
+}

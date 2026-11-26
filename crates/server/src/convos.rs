@@ -17,6 +17,7 @@ use crate::{
 };
 use serde_json::{json, Value};
 use sqlx::SqlitePool;
+use std::collections::HashSet;
 
 /// The most members a group has.
 const MAX_MEMBERS: i64 = 10;
@@ -78,21 +79,22 @@ pub(crate) async fn handle(state: &AppState, conn: &Conn, kind: &str, msg: &Valu
     true
 }
 
-/// The integers of a JSON array, each once, in order.
+/// How many entries of a client's id list are looked at; a frame may carry
+/// tens of thousands, and no group has more than `MAX_MEMBERS` members.
+const MAX_LISTED: usize = 4 * MAX_MEMBERS as usize;
+
+/// The integers among the first `MAX_LISTED` entries of a JSON array, each
+/// once, in order.
 fn id_list(msg: &Value, key: &str) -> Vec<i64> {
-    let mut ids = Vec::new();
-    for id in msg
-        .get(key)
+    let mut seen = HashSet::new();
+    msg.get(key)
         .and_then(Value::as_array)
         .into_iter()
         .flatten()
+        .take(MAX_LISTED)
         .filter_map(Value::as_i64)
-    {
-        if !ids.contains(&id) {
-            ids.push(id);
-        }
-    }
-    ids
+        .filter(|id| seen.insert(*id))
+        .collect()
 }
 
 /// `convoUpdated` to every member.
@@ -196,10 +198,13 @@ async fn close(state: &AppState, conn: &Conn, msg: &Value) -> Result<(), sqlx::E
     Ok(())
 }
 
-/// The ids in `ids` that are friends of `me`.
-async fn friends_among(db: &SqlitePool, me: i64, ids: Vec<i64>) -> Vec<i64> {
+/// The first `limit` ids in `ids` that are friends of `me`.
+async fn friends_among(db: &SqlitePool, me: i64, ids: Vec<i64>, limit: usize) -> Vec<i64> {
     let mut friends = Vec::new();
     for id in ids {
+        if friends.len() >= limit {
+            break;
+        }
         if id != me && relation(db, me, id).await == Some("friend") {
             friends.push(id);
         }
@@ -218,8 +223,8 @@ fn system(action: &str, users: Option<&[i64]>) -> String {
 
 async fn create_group(state: &AppState, conn: &Conn, msg: &Value) -> Result<(), sqlx::Error> {
     let me = conn.user_id;
-    let mut ids = friends_among(&state.db, me, id_list(msg, "userIds")).await;
-    ids.truncate(usize::try_from(MAX_MEMBERS - 1).unwrap_or(0));
+    let others = usize::try_from(MAX_MEMBERS - 1).unwrap_or(0);
+    let ids = friends_among(&state.db, me, id_list(msg, "userIds"), others).await;
     if ids.is_empty() {
         error(state, conn, "Grup için en az bir arkadaş seç.");
         return Ok(());
@@ -297,7 +302,10 @@ async fn group_add(state: &AppState, conn: &Conn, msg: &Value) -> Result<(), sql
         .into_iter()
         .filter(|id| !current.contains(id))
         .collect();
-    let candidates = friends_among(&state.db, me, candidates).await;
+    let room = usize::try_from(MAX_MEMBERS)
+        .unwrap_or(0)
+        .saturating_sub(current.len());
+    let candidates = friends_among(&state.db, me, candidates, room).await;
     // Each insert checks the limit itself, and the new member's read
     // position is the last message at that moment.
     let mut added = Vec::new();
