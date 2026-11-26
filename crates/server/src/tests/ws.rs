@@ -23,6 +23,24 @@ async fn status_of(socket: &mut TestSocket, id: i64, status: &str) -> Value {
     user_update(socket, id, |user| user["status"] == status).await
 }
 
+/// Waits until every update caused by `first` and `second` connecting has
+/// reached `watcher`. Each connection announces itself before it reads
+/// anything, so a custom status sent through it arrives after that
+/// announcement; after both markers no late "online" is still on its way.
+async fn settle(
+    watcher: &mut TestSocket,
+    id: i64,
+    first: &mut TestSocket,
+    second: &mut TestSocket,
+) {
+    for (socket, marker) in [(first, "settle-1"), (second, "settle-2")] {
+        socket
+            .send(json!({ "type": "setStatus", "customStatus": marker }))
+            .await;
+        user_update(watcher, id, |user| user["customStatus"] == marker).await;
+    }
+}
+
 /// Waits until the hub no longer lists `id` as online.
 async fn wait_offline(server: &TestServer, id: i64) {
     for _ in 0..100 {
@@ -199,7 +217,7 @@ async fn idle_needs_every_connection_idle() {
     let mut second = server.ws(&token_a).await;
     second.next_event("init").await;
     status_of(&mut socket_b, a, "online").await;
-    socket_b.no_event("userUpdated", 200).await;
+    settle(&mut socket_b, a, &mut first, &mut second).await;
 
     first.send(json!({ "type": "idle", "idle": true })).await;
     socket_b.no_event("userUpdated", 400).await;
@@ -245,6 +263,7 @@ async fn closing_the_busy_connection_makes_the_user_idle() {
     let mut second = server.ws(&token_a).await;
     second.next_event("init").await;
     status_of(&mut socket_b, a, "online").await;
+    settle(&mut socket_b, a, &mut first, &mut second).await;
     first.send(json!({ "type": "idle", "idle": true })).await;
     socket_b.no_event("userUpdated", 300).await;
     second.close().await;
