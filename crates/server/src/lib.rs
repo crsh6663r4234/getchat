@@ -23,6 +23,7 @@ mod admission;
 mod api_error;
 mod app_state;
 mod database;
+mod friends;
 mod hub;
 mod model;
 mod profile;

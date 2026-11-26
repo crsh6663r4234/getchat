@@ -71,6 +71,19 @@ impl Hub {
         self.send(user_id, None, event);
     }
 
+    /// Sends `event` to one connection of the user.
+    pub(crate) fn send_conn(&self, user_id: i64, conn: ConnId, event: &Value) {
+        let text = event.to_string();
+        let mut connections = self.lock();
+        let Some(entries) = connections.users.get_mut(&user_id) else {
+            return;
+        };
+        entries.retain(|entry| entry.id != conn || entry.queue.try_send(text.clone()).is_ok());
+        if entries.is_empty() {
+            connections.users.remove(&user_id);
+        }
+    }
+
     /// Sends `event` to every connection of the user but `except`.
     #[expect(dead_code, reason = "typing events use it")]
     pub(crate) fn send_user_except(&self, user_id: i64, except: ConnId, event: &Value) {

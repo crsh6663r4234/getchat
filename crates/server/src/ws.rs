@@ -4,6 +4,7 @@
 use super::*;
 use crate::{
     accounts::{user_by_token, UserRow},
+    friends,
     hub::ConnId,
     model::{
         broadcast_user, convo_ids_of, public_convo, public_user, related_user_ids, users_by_ids,
@@ -198,7 +199,10 @@ async fn dispatch(state: &AppState, conn: &Conn, text: &str) {
     let Some(kind) = msg.get("type").and_then(Value::as_str) else {
         return;
     };
-    let _ = profile::handle(state, conn, kind, &msg).await;
+    if profile::handle(state, conn, kind, &msg).await {
+        return;
+    }
+    friends::handle(state, conn, kind, &msg).await;
 }
 
 /// `init {me, users, friends, convos, iceServers}`.

@@ -7,6 +7,7 @@ mod accounts;
 mod admission;
 mod basics;
 mod database;
+mod friends;
 mod uploads;
 mod ws;
 
