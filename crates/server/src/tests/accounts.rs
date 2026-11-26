@@ -734,3 +734,108 @@ async fn tokens_and_keys_are_not_stored_in_clear() {
         "{recovery_hash}"
     );
 }
+
+#[tokio::test]
+async fn concurrent_wrong_keys_get_at_most_ten_failures() {
+    // Each attempt takes its place in the limit before the slow key check,
+    // so attempts sent at the same time cannot all slip past the limit.
+    let server = TestServer::start().await;
+    let id = sign_up(&server, "Ayşe").await["user"]["id"]
+        .as_i64()
+        .unwrap();
+    let wrong = format!("MUH1-{id}-{}", "a".repeat(26));
+    let mut attempts = tokio::task::JoinSet::new();
+    for _ in 0..20 {
+        let request = server
+            .client()
+            .post(format!("{}/api/recover", server.base()))
+            .header("X-Forwarded-For", "203.0.113.20")
+            .json(&json!({ "key": wrong }));
+        attempts.spawn(async move { request.send().await.unwrap().status() });
+    }
+    let (mut unauthorized, mut limited) = (0, 0);
+    while let Some(status) = attempts.join_next().await {
+        match status.unwrap() {
+            reqwest::StatusCode::UNAUTHORIZED => unauthorized += 1,
+            reqwest::StatusCode::TOO_MANY_REQUESTS => limited += 1,
+            other => panic!("{other}"),
+        }
+    }
+    assert_eq!((unauthorized, limited), (10, 10));
+}
+
+#[tokio::test]
+async fn a_right_key_does_not_count_as_a_failure() {
+    let server = TestServer::start().await;
+    let key = sign_up(&server, "Ayşe").await["recoveryKey"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let ip = "203.0.113.21";
+    for attempt in 0..9 {
+        let (status, answer) = recover(&server, ip, json!("nope")).await;
+        assert_eq!(
+            status,
+            reqwest::StatusCode::UNAUTHORIZED,
+            "{attempt}: {answer}"
+        );
+    }
+    for attempt in 0..3 {
+        let (status, answer) = recover(&server, ip, json!(key)).await;
+        assert_eq!(status, reqwest::StatusCode::OK, "{attempt}: {answer}");
+    }
+    let (status, answer) = recover(&server, ip, json!("nope")).await;
+    assert_eq!(status, reqwest::StatusCode::UNAUTHORIZED, "{answer}");
+    let (status, answer) = recover(&server, ip, json!("nope")).await;
+    assert_eq!(status, reqwest::StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(answer, too_many_attempts());
+}
+
+#[tokio::test]
+async fn ipv6_clients_share_the_sign_up_limit_per_64() {
+    let server = TestServer::start().await;
+    let sign_up_from = |ip: &'static str, index: usize| {
+        let server = &server;
+        async move {
+            post(
+                server,
+                "/api/register",
+                ip,
+                None,
+                json!({"name": format!("kisi{index}")}),
+            )
+            .await
+        }
+    };
+    for index in 0..10 {
+        let ip = if index % 2 == 0 {
+            "2001:db8:5:6::1"
+        } else {
+            "2001:db8:5:6::2"
+        };
+        let (status, answer) = sign_up_from(ip, index).await;
+        assert_eq!(status, reqwest::StatusCode::OK, "{index}: {answer}");
+    }
+    let (status, answer) = sign_up_from("2001:db8:5:6:ffff::3", 10).await;
+    assert_eq!(status, reqwest::StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(answer, too_many_attempts());
+
+    let (status, answer) = sign_up_from("2001:db8:5:7::1", 11).await;
+    assert_eq!(status, reqwest::StatusCode::OK, "{answer}");
+}
+
+#[tokio::test]
+async fn an_ipv4_mapped_address_counts_as_its_ipv4() {
+    let server = TestServer::start().await;
+    for attempt in 0..10 {
+        let (status, answer) = recover(&server, "203.0.113.30", json!("nope")).await;
+        assert_eq!(
+            status,
+            reqwest::StatusCode::UNAUTHORIZED,
+            "{attempt}: {answer}"
+        );
+    }
+    let (status, answer) = recover(&server, "::ffff:203.0.113.30", json!("nope")).await;
+    assert_eq!(status, reqwest::StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(answer, too_many_attempts());
+}

@@ -2,6 +2,16 @@
 //! in-process rate limiter and the client address the limits count by.
 
 use super::*;
+use axum::extract::ConnectInfo;
+use std::net::Ipv6Addr;
+
+/// The longest window any in-process limit uses (the sign-up hour). A key
+/// without a use this recent limits nothing any more.
+pub(crate) const LONGEST_RATE_WINDOW: Duration = Duration::from_secs(60 * 60);
+
+/// Past this many keys, the in-process limiter forgets the keys that limit
+/// nothing any more, so addresses seen once do not pile up.
+pub(crate) const LIMITER_SWEEP_THRESHOLD: usize = 10_000;
 
 pub(crate) async fn distributed_admission(
     State(state): State<AppState>,
@@ -16,13 +26,11 @@ pub(crate) async fn distributed_admission(
         Ok(None) if state.require_redis => return ApiError::unavailable().into_response(),
         Ok(None) => {} // Compatibility mode, explicitly not distributed security.
         Ok(Some(limiter)) => {
-            let subject = request
-                .headers()
-                .get(header::AUTHORIZATION)
-                .and_then(|value| value.to_str().ok())
-                .filter(|v| v.len() <= 256)
-                .map(session_hash)
-                .unwrap_or_else(|| "anonymous".into());
+            let peer = request
+                .extensions()
+                .get::<ConnectInfo<SocketAddr>>()
+                .map(|info| info.0);
+            let subject = admission_subject(request.headers(), peer);
             for (scope, identity, count, window) in [
                 ("http-global", "global", 200, Duration::from_secs(1)),
                 (
@@ -49,15 +57,40 @@ pub(crate) async fn distributed_admission(
     next.run(request).await
 }
 
+/// Who the `http-session` scope counts a request against: the session in
+/// its Authorization header, else its client (`ip:` and the client's limit
+/// key), else, when the TCP peer is unknown, one shared "anonymous".
+pub(crate) fn admission_subject(headers: &HeaderMap, peer: Option<SocketAddr>) -> String {
+    if let Some(authorization) = headers
+        .get(header::AUTHORIZATION)
+        .and_then(|value| value.to_str().ok())
+        .filter(|value| value.len() <= 256)
+    {
+        return session_hash(authorization);
+    }
+    match peer {
+        Some(peer) => format!("ip:{}", client_limit_key(client_ip(peer, headers))),
+        None => "anonymous".into(),
+    }
+}
+
 /// Records one use of `key` and says whether it was allowed: at most `count`
-/// uses within the last `period`, counted in this process. A refused use is
-/// not recorded.
+/// uses within the last `period` (at most `LONGEST_RATE_WINDOW`), counted in
+/// this process. A refused use is not recorded.
 pub(crate) fn allow_rate(state: &AppState, key: &str, count: usize, period: Duration) -> bool {
+    debug_assert!(period <= LONGEST_RATE_WINDOW);
     let now = Instant::now();
     let mut limiter = match state.limiter.lock() {
         Ok(value) => value,
         Err(poisoned) => poisoned.into_inner(),
     };
+    if limiter.len() > LIMITER_SWEEP_THRESHOLD {
+        limiter.retain(|_, entries| {
+            entries
+                .back()
+                .is_some_and(|newest| now.duration_since(*newest) <= LONGEST_RATE_WINDOW)
+        });
+    }
     let entries = limiter.entry(key.to_owned()).or_default();
     while entries
         .front()
@@ -72,22 +105,34 @@ pub(crate) fn allow_rate(state: &AppState, key: &str, count: usize, period: Dura
     true
 }
 
-/// Whether `key` already has `count` uses within the last `period`, the
-/// window of `allow_rate`, without recording one. A limit on failures asks
-/// this first and records each failure with `allow_rate`.
-pub(crate) fn rate_exhausted(state: &AppState, key: &str, count: usize, period: Duration) -> bool {
-    let now = Instant::now();
-    let limiter = match state.limiter.lock() {
+/// Gives back one use of `key` that `allow_rate` recorded, for an attempt
+/// that turned out not to count (a limit on failures records each attempt
+/// first, so attempts at the same time cannot all pass, and gives back the
+/// ones that succeed).
+pub(crate) fn refund_rate(state: &AppState, key: &str) {
+    let mut limiter = match state.limiter.lock() {
         Ok(value) => value,
         Err(poisoned) => poisoned.into_inner(),
     };
-    limiter.get(key).is_some_and(|entries| {
-        entries
-            .iter()
-            .filter(|instant| now.duration_since(**instant) <= period)
-            .count()
-            >= count
-    })
+    if let Some(entries) = limiter.get_mut(key) {
+        entries.pop_back();
+    }
+}
+
+/// What the per-client limits count a client address by: an IPv4 address
+/// itself, an IPv4-mapped IPv6 address as its IPv4 address, and any other
+/// IPv6 address by its /64, which a provider gives one household or server.
+pub(crate) fn client_limit_key(ip: IpAddr) -> String {
+    match ip {
+        IpAddr::V4(ip) => ip.to_string(),
+        IpAddr::V6(ip) => match ip.to_ipv4_mapped() {
+            Some(mapped) => mapped.to_string(),
+            None => {
+                let [a, b, c, d, ..] = ip.segments();
+                format!("{}/64", Ipv6Addr::new(a, b, c, d, 0, 0, 0, 0))
+            }
+        },
+    }
 }
 
 /// The client a request counts against for the limits (PROTOCOL "Client

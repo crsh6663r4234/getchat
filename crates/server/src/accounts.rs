@@ -14,6 +14,7 @@ use argon2::{
 use axum::{body::Bytes, extract::ConnectInfo};
 use rand::{rngs::OsRng, Rng, RngCore};
 use serde_json::{json, Value};
+use tokio::sync::OwnedSemaphorePermit;
 
 /// A user as stored, without the hash of the recovery key.
 #[derive(Clone, Debug, sqlx::FromRow)]
@@ -91,7 +92,7 @@ pub(crate) async fn register(
     body: Bytes,
 ) -> Result<Json<Value>, ApiError> {
     // Every attempt counts, so the invite code cannot be guessed faster.
-    let sign_ups = format!("sign-up:{}", client_ip(peer, &headers));
+    let sign_ups = format!("sign-up:{}", client_limit_key(client_ip(peer, &headers)));
     if !allow_rate(&state, &sign_ups, SIGN_UPS_PER_CLIENT, SIGN_UP_WINDOW) {
         return Err(too_many_attempts());
     }
@@ -119,7 +120,7 @@ pub(crate) async fn register(
         Some(color) if is_color(color) => color.to_owned(),
         _ => PALETTE[OsRng.gen_range(0..PALETTE.len())].to_owned(),
     };
-    let account = create_account(&state.db, &name, &color).await?;
+    let account = create_account(&state, &name, &color).await?;
     Ok(Json(json!({
         "token": account.token,
         "recoveryKey": account.recovery_key,
@@ -130,14 +131,19 @@ pub(crate) async fn register(
 /// `POST /api/recover {key}` → `{token, user}`: a new session for the owner
 /// of a recovery key. After ten failures within ten minutes a client gets
 /// 429 until the oldest of them is ten minutes old, even with the right key.
+/// Each attempt takes its place in that limit before the key is checked,
+/// and one that succeeds gives it back.
 pub(crate) async fn recover(
     State(state): State<AppState>,
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
     body: Bytes,
 ) -> Result<Json<Value>, ApiError> {
-    let failures = format!("key-failure:{}", client_ip(peer, &headers));
-    if rate_exhausted(
+    let failures = format!(
+        "key-failure:{}",
+        client_limit_key(client_ip(peer, &headers))
+    );
+    if !allow_rate(
         &state,
         &failures,
         KEY_FAILURES_PER_CLIENT,
@@ -148,15 +154,10 @@ pub(crate) async fn recover(
     let body = json_body(&body);
     // A pasted key may come with whitespace around it.
     let key = text_field(&body, "key").unwrap_or_default().trim();
-    let Some(user) = user_for_key(&state.db, key).await? else {
-        allow_rate(
-            &state,
-            &failures,
-            KEY_FAILURES_PER_CLIENT,
-            KEY_FAILURE_WINDOW,
-        );
+    let Some(user) = user_for_key(&state, key).await? else {
         return Err(ApiError::new(StatusCode::UNAUTHORIZED, "Anahtar geçersiz."));
     };
+    refund_rate(&state, &failures);
     let token = insert_session(&state.db, user.id)
         .await
         .map_err(database_error)?;
@@ -197,8 +198,9 @@ pub(crate) async fn rotate_recovery_key(
 ) -> Result<Json<Value>, ApiError> {
     let user = require_user(&state, &headers).await?;
     let recovery_key = new_recovery_key(user.id);
+    let permit = hashing_permit(&state).await?;
     sqlx::query("UPDATE users SET recovery_hash = ? WHERE id = ?")
-        .bind(hash_key(recovery_key.clone()).await?)
+        .bind(hash_key(permit, recovery_key.clone()).await?)
         .bind(user.id)
         .execute(&state.db)
         .await
@@ -216,9 +218,12 @@ struct NewAccount {
 /// Creates a user named `name`, or the first free `numbered_name` of it
 /// when another user has the same name key, with its recovery key and first
 /// session. The key contains the user id, so the row, the key's hash and
-/// the session are written in one transaction.
-async fn create_account(db: &SqlitePool, name: &str, color: &str) -> Result<NewAccount, ApiError> {
-    let mut transaction = db.begin().await.map_err(database_error)?;
+/// the session are written in one transaction. The hashing permit is taken
+/// before the transaction starts, so a sign-up waiting for one holds no
+/// database connection or lock.
+async fn create_account(state: &AppState, name: &str, color: &str) -> Result<NewAccount, ApiError> {
+    let permit = hashing_permit(state).await?;
+    let mut transaction = state.db.begin().await.map_err(database_error)?;
     let mut number = 1;
     let id = loop {
         let candidate = if number == 1 {
@@ -246,7 +251,7 @@ async fn create_account(db: &SqlitePool, name: &str, color: &str) -> Result<NewA
     };
     let recovery_key = new_recovery_key(id);
     sqlx::query("UPDATE users SET recovery_hash = ? WHERE id = ?")
-        .bind(hash_key(recovery_key.clone()).await?)
+        .bind(hash_key(permit, recovery_key.clone()).await?)
         .bind(id)
         .execute(&mut *transaction)
         .await
@@ -301,29 +306,32 @@ fn key_user_id(key: &str) -> Option<i64> {
 
 /// The user whose current recovery key is `key`: looked up by the id in the
 /// key, then checked against the stored hash.
-async fn user_for_key(db: &SqlitePool, key: &str) -> Result<Option<UserRow>, ApiError> {
+async fn user_for_key(state: &AppState, key: &str) -> Result<Option<UserRow>, ApiError> {
     let Some(id) = key_user_id(key) else {
         return Ok(None);
     };
     let stored: Option<String> = sqlx::query_scalar("SELECT recovery_hash FROM users WHERE id = ?")
         .bind(id)
-        .fetch_optional(db)
+        .fetch_optional(&state.db)
         .await
         .map_err(database_error)?;
     let Some(stored) = stored else {
         return Ok(None);
     };
-    if !key_matches(key.to_owned(), stored).await {
+    let permit = hashing_permit(state).await?;
+    if !key_matches(permit, key.to_owned(), stored).await {
         return Ok(None);
     }
-    user_by_id(db, id).await.map_err(database_error)
+    user_by_id(&state.db, id).await.map_err(database_error)
 }
 
 /// What is stored of a recovery key: its Argon2id hash with the default
 /// parameters and a random salt. Hashing is slow on purpose, so it runs on
-/// the blocking pool, off the threads that serve requests.
-async fn hash_key(key: String) -> Result<String, ApiError> {
+/// the blocking pool, off the threads that serve requests, holding `permit`
+/// until it is done (also when the request is dropped meanwhile).
+async fn hash_key(permit: OwnedSemaphorePermit, key: String) -> Result<String, ApiError> {
     tokio::task::spawn_blocking(move || {
+        let _permit = permit;
         Argon2::default()
             .hash_password(key.as_bytes(), &SaltString::generate(&mut OsRng))
             .map(|hash| hash.to_string())
@@ -334,9 +342,11 @@ async fn hash_key(key: String) -> Result<String, ApiError> {
     .ok_or_else(ApiError::internal)
 }
 
-/// Whether `stored` is the hash of `key`, checked on the blocking pool.
-async fn key_matches(key: String, stored: String) -> bool {
+/// Whether `stored` is the hash of `key`, checked on the blocking pool while
+/// holding `permit`.
+async fn key_matches(permit: OwnedSemaphorePermit, key: String, stored: String) -> bool {
     tokio::task::spawn_blocking(move || {
+        let _permit = permit;
         PasswordHash::new(&stored).is_ok_and(|hash| {
             Argon2::default()
                 .verify_password(key.as_bytes(), &hash)
@@ -345,6 +355,14 @@ async fn key_matches(key: String, stored: String) -> bool {
     })
     .await
     .unwrap_or(false)
+}
+
+/// One of the few permits to hash or check a recovery key, waited for.
+async fn hashing_permit(state: &AppState) -> Result<OwnedSemaphorePermit, ApiError> {
+    Arc::clone(&state.key_hashing)
+        .acquire_owned()
+        .await
+        .map_err(|_| ApiError::internal())
 }
 
 /// Starts a session of user `user_id` and returns its token, 32 random bytes

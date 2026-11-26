@@ -11,6 +11,9 @@ pub struct AppState {
     /// Sign-up asks for this code when it is set (GHOSTCHAT_INVITE_CODE).
     pub(crate) invite_code: Option<String>,
     pub(crate) limiter: Arc<Mutex<HashMap<String, VecDeque<Instant>>>>,
+    /// Permits for Argon2 hashing and checking of recovery keys: each takes
+    /// tens of milliseconds of CPU and memory, so only a few run at once.
+    pub(crate) key_hashing: Arc<tokio::sync::Semaphore>,
     pub(crate) distributed_limiter: Result<Option<ratelimit::RateLimiter>, ratelimit::LimitError>,
     /// GHOSTCHAT_REQUIRE_REDIS=1, read once at startup.
     pub(crate) require_redis: bool,
@@ -41,6 +44,9 @@ impl Default for Keepalive {
     }
 }
 
+/// How many recovery keys are hashed or checked at once.
+const KEY_HASHING_PERMITS: usize = 2;
+
 /// The state of a server started from the environment: uploads go to
 /// GHOSTCHAT_ATTACHMENT_DIR or `muhabbet-uploads` in the working directory,
 /// and GHOSTCHAT_INVITE_CODE is honoured.
@@ -61,6 +67,7 @@ pub async fn build_state_with_attachment_dir(db: SqlitePool, attachment_dir: Pat
         attachment_dir,
         invite_code: None,
         limiter: Arc::new(Mutex::new(HashMap::new())),
+        key_hashing: Arc::new(tokio::sync::Semaphore::new(KEY_HASHING_PERMITS)),
         distributed_limiter: ratelimit::RateLimiter::from_env(),
         require_redis: env::var("GHOSTCHAT_REQUIRE_REDIS").as_deref() == Ok("1"),
         keepalive: Keepalive::default(),

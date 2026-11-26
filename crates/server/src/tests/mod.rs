@@ -4,6 +4,7 @@
 use super::*;
 
 mod accounts;
+mod admission;
 mod basics;
 mod database;
 
