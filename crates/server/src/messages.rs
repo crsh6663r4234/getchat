@@ -8,7 +8,7 @@
 
 use crate::{
     app_state::AppState,
-    convos::{error, member_ids, require_member},
+    convos::{error, member_ids, require_member, ConvoRow},
     friends::relation,
     model::{public_message, send_convo_updated},
     now_ms,
@@ -332,6 +332,32 @@ fn attachments_of(state: &AppState, msg: &Value) -> Vec<Value> {
         .collect()
 }
 
+/// In a DM the two must be friends; otherwise the sender gets the error and
+/// this is false.
+async fn may_post(state: &AppState, conn: &Conn, convo: &ConvoRow) -> Result<bool, sqlx::Error> {
+    if convo.kind != "dm" {
+        return Ok(true);
+    }
+    let other: Option<i64> =
+        sqlx::query_scalar("SELECT user_id FROM convo_members WHERE convo_id = ? AND user_id != ?")
+            .bind(convo.id)
+            .bind(conn.user_id)
+            .fetch_optional(&state.db)
+            .await?;
+    let friends = match other {
+        Some(other) => relation(&state.db, conn.user_id, other).await == Some("friend"),
+        None => false,
+    };
+    if !friends {
+        error(
+            state,
+            conn,
+            "Mesaj göndermek için arkadaş olmanız gerekiyor.",
+        );
+    }
+    Ok(friends)
+}
+
 /// `send {convoId, text, attachments, replyTo}`.
 async fn send(state: &AppState, conn: &Conn, msg: &Value) -> Result<(), sqlx::Error> {
     if !allow_send(conn) {
@@ -344,26 +370,8 @@ async fn send(state: &AppState, conn: &Conn, msg: &Value) -> Result<(), sqlx::Er
     let Some(convo) = require_member(&state.db, convo_id, conn.user_id).await else {
         return Ok(());
     };
-    if convo.kind == "dm" {
-        let other: Option<i64> = sqlx::query_scalar(
-            "SELECT user_id FROM convo_members WHERE convo_id = ? AND user_id != ?",
-        )
-        .bind(convo_id)
-        .bind(conn.user_id)
-        .fetch_optional(&state.db)
-        .await?;
-        let friends = match other {
-            Some(other) => relation(&state.db, conn.user_id, other).await == Some("friend"),
-            None => false,
-        };
-        if !friends {
-            error(
-                state,
-                conn,
-                "Mesaj göndermek için arkadaş olmanız gerekiyor.",
-            );
-            return Ok(());
-        }
+    if !may_post(state, conn, &convo).await? {
+        return Ok(());
     }
     let text = clean(
         msg.get("text").and_then(Value::as_str).unwrap_or(""),
@@ -539,13 +547,22 @@ async fn pin(state: &AppState, conn: &Conn, msg: &Value) -> Result<(), sqlx::Err
     let Some(message) = stored(state, id).await? else {
         return Ok(());
     };
-    if message.kind != "text"
-        || message.pinned == pinned
-        || require_member(&state.db, message.convo_id, conn.user_id)
-            .await
-            .is_none()
-    {
+    if message.kind != "text" || message.pinned == pinned {
         return Ok(());
+    }
+    let Some(convo) = require_member(&state.db, message.convo_id, conn.user_id).await else {
+        return Ok(());
+    };
+    // Pinning posts a message, so it counts as sending: the same limit and
+    // the same friendship rule, both before any write.
+    if pinned {
+        if !allow_send(conn) {
+            error(state, conn, "Çok hızlı yazıyorsun, biraz bekle.");
+            return Ok(());
+        }
+        if !may_post(state, conn, &convo).await? {
+            return Ok(());
+        }
     }
     let changed = sqlx::query(
         "UPDATE messages SET pinned = ? WHERE id = ? AND kind = 'text' AND pinned != ?",
@@ -575,7 +592,7 @@ async fn pin(state: &AppState, conn: &Conn, msg: &Value) -> Result<(), sqlx::Err
     Ok(())
 }
 
-/// `pins {convoId}`: the pinned messages, newest first (by id, since the
+/// `pins {convoId}`: the 50 newest pinned messages, newest first (by id, since the
 /// time of pinning is not stored).
 async fn pins(state: &AppState, conn: &Conn, msg: &Value) -> Result<(), sqlx::Error> {
     let Some(convo_id) = int(msg, "convoId") else {
@@ -589,9 +606,10 @@ async fn pins(state: &AppState, conn: &Conn, msg: &Value) -> Result<(), sqlx::Er
     }
     let ids: Vec<i64> = sqlx::query_scalar(
         "SELECT id FROM messages WHERE convo_id = ? AND pinned = 1 AND kind = 'text' \
-         ORDER BY id DESC",
+         ORDER BY id DESC LIMIT ?",
     )
     .bind(convo_id)
+    .bind(PAGE)
     .fetch_all(&state.db)
     .await?;
     let messages = messages_of(state, &ids).await;

@@ -86,7 +86,7 @@ Connect to `/ws` and send `{"type": "auth", "token": "<token>"}` as the first fr
 - `delete {id}`: own messages, or any message of a group the sender owns.
 - `react {id, emoji}`: members only; toggles the sender's reaction; a new emoji beyond 20 distinct → error `Bu mesaja daha fazla farklı tepki eklenemez.`
 - `pin {id, pinned}`: members, `text` messages only; when pinning, also posts a `pin` message.
-- `pins {convoId}`, `typing {convoId}`: members only.
+- `pins {convoId}`, `typing {convoId}`: members only. `pins` answers with at most the 50 newest pinned messages (by message id). Pinning (not unpinning) counts as sending: the same rate limit and, in a DM, the same friendship rule and error texts as `send`.
 - `read {convoId, messageId}`: read position becomes the larger of the two; `convoUpdated` to the user's own connections.
 - `friendRequest {name}`: by `sameName`. Answers `friendResult`: not found `Bu isimde bir kullanıcı bulunamadı.`; self `Kendine arkadaşlık isteği gönderemezsin.`; already friends `<name> zaten arkadaşın.`; already sent `<name> kullanıcısına zaten istek gönderdin.`; ok `<name> kullanıcısına arkadaşlık isteği gönderildi.`, or when the other had already asked, they become friends and ok `<name> ile artık arkadaşsınız!`. Both sides get `friendUpdate` (the receiver of a new request with `from: <name>`).
 - `friendRespond {userId, accept}`: on a pending row; accept (only by the receiver) → friends, `friendUpdate` both sides (`accepted: <name>` to the requester); otherwise the row is deleted (decline or cancel) and both get relation null.

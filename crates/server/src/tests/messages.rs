@@ -13,14 +13,23 @@ async fn online(server: &TestServer, name: &str) -> (TestSocket, i64) {
 
 /// Two friends and their DM: both sockets, both ids and the convo id.
 async fn dm(server: &TestServer) -> (TestSocket, i64, TestSocket, i64, i64) {
-    let (mut a, id_a) = online(server, "Ayse").await;
+    let (token, a, id_a, b, id_b, convo) = dm_with_token(server).await;
+    let _ = token;
+    (a, id_a, b, id_b, convo)
+}
+
+/// Like `dm`, with the first user's token first.
+async fn dm_with_token(server: &TestServer) -> (String, TestSocket, i64, TestSocket, i64, i64) {
+    let (token, id_a) = server.register("Ayse").await;
+    let mut a = server.ws(&token).await;
+    a.next_event("init").await;
     let (b, id_b) = online(server, "Berk").await;
     server.insert_friendship(id_a, id_b, "accepted").await;
     a.send(json!({ "type": "openDm", "userId": id_b })).await;
     let convo = a.next_event("convoUpdated").await["convo"]["id"]
         .as_i64()
         .unwrap();
-    (a, id_a, b, id_b, convo)
+    (token, a, id_a, b, id_b, convo)
 }
 
 async fn post_kind(
@@ -161,7 +170,7 @@ async fn send_works_between_friends_and_reaches_both() {
 #[tokio::test]
 async fn send_limit_12_per_5_seconds() {
     let server = TestServer::start().await;
-    let (mut a, _id_a, _b, _id_b, convo) = dm(&server).await;
+    let (token, mut a, _id_a, _b, _id_b, convo) = dm_with_token(&server).await;
     for n in 0..12 {
         a.send(json!({ "type": "send", "convoId": convo, "text": format!("m{n}") }))
             .await;
@@ -177,8 +186,9 @@ async fn send_limit_12_per_5_seconds() {
         .unwrap();
     assert_eq!(stored.len(), 12);
     assert!(!stored.contains(&"fazla".to_owned()));
-    // Another connection has its own allowance.
-    let (mut other, _) = online(&server, "Cem").await;
+    // Another connection of the same user has its own allowance.
+    let mut other = server.ws(&token).await;
+    other.next_event("init").await;
     other
         .send(json!({ "type": "send", "convoId": convo, "text": "x" }))
         .await;
@@ -340,11 +350,10 @@ async fn delete_own_or_as_group_owner() {
     let by_a = post(&server, group, id_a, "a yazdi").await;
     b.send(json!({ "type": "delete", "id": by_a })).await;
     a.send(json!({ "type": "delete", "id": by_b })).await;
-    loop {
-        let event = a.next_event("messageDeleted").await;
-        assert_eq!(event["id"], by_b, "only the owner's delete may succeed");
-        break;
-    }
+    let event = a.next_event("messageDeleted").await;
+    assert_eq!(event["id"], by_b, "only the owner's delete may succeed");
+    b.next_event("messageDeleted").await;
+    b.no_event("messageDeleted", 300).await;
     let kept: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM messages WHERE id = ?")
         .bind(by_a)
         .fetch_one(&server.state().db)
@@ -613,4 +622,105 @@ async fn deleting_a_message_removes_its_reactions() {
     a.send(json!({ "type": "delete", "id": id })).await;
     a.next_event("messageDeleted").await;
     assert_eq!(count(&server, "reactions").await, 0);
+}
+
+/// A group of `a` with `b`; the group convo id.
+async fn group_of(a: &mut TestSocket, id_b: i64) -> i64 {
+    a.send(json!({ "type": "createGroup", "userIds": [id_b], "name": "Ekip", "forceGroup": true }))
+        .await;
+    a.next_event("convoUpdated").await["convo"]["id"]
+        .as_i64()
+        .unwrap()
+}
+
+#[tokio::test]
+async fn pin_counts_toward_the_send_limit() {
+    let server = TestServer::start().await;
+    let (mut a, id_a, _b, id_b, _convo) = dm(&server).await;
+    let group = group_of(&mut a, id_b).await;
+    let mut targets = Vec::new();
+    for n in 0..13 {
+        targets.push(post(&server, group, id_a, &format!("m{n}")).await);
+    }
+    // Twelve pins pass; the 13th pin is refused with the send-limit text.
+    for id in &targets[..12] {
+        a.send(json!({ "type": "pin", "id": id, "pinned": true }))
+            .await;
+    }
+    a.send(json!({ "type": "pin", "id": targets[12], "pinned": true }))
+        .await;
+    let error = a.next_event("error").await;
+    assert_eq!(error["message"], "Çok hızlı yazıyorsun, biraz bekle.");
+    let pinned: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM messages WHERE pinned = 1")
+        .fetch_one(&server.state().db)
+        .await
+        .unwrap();
+    assert_eq!(pinned, 12);
+    let pin_messages: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM messages WHERE kind = 'pin'")
+        .fetch_one(&server.state().db)
+        .await
+        .unwrap();
+    assert_eq!(pin_messages, 12);
+    // Unpinning is not sending, and re-pinning a pinned message is a no-op.
+    a.send(json!({ "type": "pin", "id": targets[0], "pinned": false }))
+        .await;
+    a.send(json!({ "type": "pin", "id": targets[1], "pinned": true }))
+        .await;
+    a.no_event("error", 300).await;
+}
+
+#[tokio::test]
+async fn pin_in_a_dm_needs_friendship() {
+    let server = TestServer::start().await;
+    let (mut a, id_a, mut b, _id_b, convo) = dm(&server).await;
+    let id = post(&server, convo, id_a, "x").await;
+    b.next_event("message").await;
+    sqlx::query("DELETE FROM friendships")
+        .execute(&server.state().db)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE convo_members SET hidden = 1 WHERE user_id != ?")
+        .bind(id_a)
+        .execute(&server.state().db)
+        .await
+        .unwrap();
+    a.send(json!({ "type": "pin", "id": id, "pinned": true }))
+        .await;
+    let error = a.next_event("error").await;
+    assert_eq!(
+        error["message"],
+        "Mesaj göndermek için arkadaş olmanız gerekiyor."
+    );
+    b.no_event("convoUpdated", 300).await;
+    assert_eq!(count(&server, "messages").await, 1);
+    let pinned: i64 = sqlx::query_scalar("SELECT pinned FROM messages WHERE id = ?")
+        .bind(id)
+        .fetch_one(&server.state().db)
+        .await
+        .unwrap();
+    assert_eq!(pinned, 0);
+    let hidden: i64 = sqlx::query_scalar("SELECT hidden FROM convo_members WHERE user_id != ?")
+        .bind(id_a)
+        .fetch_one(&server.state().db)
+        .await
+        .unwrap();
+    assert_eq!(hidden, 1);
+}
+
+#[tokio::test]
+async fn pins_returns_at_most_the_50_newest() {
+    let server = TestServer::start().await;
+    let (mut a, id_a, _b, _id_b, convo) = dm(&server).await;
+    let mut all = Vec::new();
+    for n in 0..60 {
+        all.push(post(&server, convo, id_a, &format!("m{n}")).await);
+    }
+    sqlx::query("UPDATE messages SET pinned = 1")
+        .execute(&server.state().db)
+        .await
+        .unwrap();
+    a.send(json!({ "type": "pins", "convoId": convo })).await;
+    let pins = a.next_event("pins").await;
+    let expected: Vec<i64> = all.iter().rev().take(50).copied().collect();
+    assert_eq!(ids(&pins), expected);
 }
