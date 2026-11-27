@@ -105,7 +105,7 @@ async fn tell_members(state: &AppState, convo_id: i64) -> Result<(), sqlx::Error
     Ok(())
 }
 
-async fn member_ids(db: &SqlitePool, convo_id: i64) -> Result<Vec<i64>, sqlx::Error> {
+pub(crate) async fn member_ids(db: &SqlitePool, convo_id: i64) -> Result<Vec<i64>, sqlx::Error> {
     sqlx::query_scalar(
         "SELECT user_id FROM convo_members WHERE convo_id = ? ORDER BY joined_seq, user_id",
     )
@@ -114,7 +114,7 @@ async fn member_ids(db: &SqlitePool, convo_id: i64) -> Result<Vec<i64>, sqlx::Er
     .await
 }
 
-fn error(state: &AppState, conn: &Conn, message: &str) {
+pub(crate) fn error(state: &AppState, conn: &Conn, message: &str) {
     state.hub.send_conn(
         conn.user_id,
         conn.id,

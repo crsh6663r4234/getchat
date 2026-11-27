@@ -6,6 +6,7 @@ use crate::{
     accounts::{user_by_token, UserRow},
     convos, friends,
     hub::ConnId,
+    messages,
     model::{
         broadcast_user, convo_ids_of, public_convo, public_user, related_user_ids, users_by_ids,
     },
@@ -28,7 +29,6 @@ pub(crate) struct Conn {
     pub(crate) id: ConnId,
     pub(crate) user_id: i64,
     /// When this connection sent its messages (the send limit counts them).
-    #[expect(dead_code, reason = "the message handler limits sending with it")]
     pub(crate) sent: Mutex<VecDeque<Instant>>,
 }
 
@@ -205,7 +205,10 @@ async fn dispatch(state: &AppState, conn: &Conn, text: &str) {
     if friends::handle(state, conn, kind, &msg).await {
         return;
     }
-    convos::handle(state, conn, kind, &msg).await;
+    if convos::handle(state, conn, kind, &msg).await {
+        return;
+    }
+    messages::handle(state, conn, kind, &msg).await;
 }
 
 /// `init {me, users, friends, convos, iceServers}`.

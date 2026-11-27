@@ -30,7 +30,6 @@ pub(crate) fn is_color(s: &str) -> bool {
 /// A reaction emoji: 1–16 characters, no whitespace or control characters,
 /// no ASCII letters or digits, and at least one code point at U+2100 or
 /// above, or © or ®.
-#[cfg_attr(not(test), expect(dead_code, reason = "the protocol handlers use it"))]
 pub(crate) fn is_reaction_emoji(s: &str) -> bool {
     let length = s.chars().count();
     (1..=16).contains(&length)

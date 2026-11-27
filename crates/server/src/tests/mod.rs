@@ -9,6 +9,7 @@ mod basics;
 mod convos;
 mod database;
 mod friends;
+mod messages;
 mod uploads;
 mod ws;
 

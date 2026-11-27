@@ -85,7 +85,6 @@ impl Hub {
     }
 
     /// Sends `event` to every connection of the user but `except`.
-    #[expect(dead_code, reason = "typing events use it")]
     pub(crate) fn send_user_except(&self, user_id: i64, except: ConnId, event: &Value) {
         self.send(user_id, Some(except), event);
     }
