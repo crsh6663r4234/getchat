@@ -1042,9 +1042,12 @@ function openSettings(section = 'profile') {
       h('div', { class: 's-card' }, settingRow('Bağlı sunucu', hostLabel(),
         h('button', { class: 'btn small', type: 'button', onclick: () => openServerDialog({ onApply: close }) }, 'Değiştir')))),
     account: () => {
-      const keyInput = h('input', { type: 'text', readonly: true, value: S.recoveryKey, placeholder: 'Bu bilgisayarda kayıtlı anahtar yok.', spellcheck: 'false', 'aria-label': 'Anahtarın' });
+      // Anahtar varsayılan olarak gizli; Kopyala gizliyken de gerçek anahtarı kopyalar.
+      const keyInput = h('input', { type: 'password', readonly: true, value: S.recoveryKey, placeholder: 'Bu bilgisayarda kayıtlı anahtar yok.', spellcheck: 'false', autocomplete: 'off', 'aria-label': 'Anahtarın' });
+      const reveal = h('button', { class: 'btn small', type: 'button', disabled: !S.recoveryKey,
+        onclick: () => { const show = keyInput.type === 'password'; keyInput.type = show ? 'text' : 'password'; reveal.textContent = show ? 'Gizle' : 'Göster'; } }, 'Göster');
       const copy = h('button', { class: 'btn small', type: 'button', disabled: !S.recoveryKey,
-        onclick: () => navigator.clipboard.writeText(S.recoveryKey).then(() => toast('Kopyalandı.', 'ok')).catch(() => { keyInput.select(); toast('Kopyalanamadı. Anahtarı elle seçip kopyala.'); }) }, 'Kopyala');
+        onclick: () => navigator.clipboard.writeText(S.recoveryKey).then(() => toast('Kopyalandı.', 'ok')).catch(() => { keyInput.type = 'text'; reveal.textContent = 'Gizle'; keyInput.select(); toast('Kopyalanamadı. Anahtarı elle seçip kopyala.'); }) }, 'Kopyala');
       const rotate = h('button', { class: 'btn small danger', type: 'button', onclick: async () => {
         if (!await confirmBox('Yeni anahtar oluştur', 'Eski anahtarın çalışmaz olur. Başka bilgisayarlarda yeni anahtarla girmen gerekir.', 'Oluştur')) return;
         rotate.disabled = true;
@@ -1058,7 +1061,7 @@ function openSettings(section = 'profile') {
       } }, 'Yeni anahtar oluştur');
       return h('div', { class: 's-section' }, h('h2', {}, 'Hesabım'),
         h('div', { class: 's-card' }, h('div', { class: 's-text' }, h('b', {}, 'Başka bilgisayarda aç'), h('small', {}, 'Bu anahtarla başka bir bilgisayarda hesabına girersin. Kimseyle paylaşma.')),
-          h('div', { class: 'key-box' }, keyInput, copy)),
+          h('div', { class: 'key-box' }, keyInput, reveal, copy)),
         h('div', { class: 's-card' }, settingRow('Yeni anahtar oluştur', 'Eski anahtar çalışmaz olur; açık oturumların devam eder.', rotate)));
     },
     updates: () => {
@@ -1075,9 +1078,9 @@ function openSettings(section = 'profile') {
           if (U.installing) return;
           install.disabled = true; check.disabled = true; bar.classList.remove('hidden');
           say(`Muhabbet ${update.version} indiriliyor…`);
-          const msg = await runInstall(update.version, update.channel);
+          const res = await runInstall(update.version, update.channel);
           bar.classList.add('hidden'); install.disabled = false; check.disabled = false;
-          say(msg, true);
+          say(res.text, !res.ok);
         } }, 'Şimdi güncelle');
         fill(action, install);
       };
@@ -1128,6 +1131,7 @@ function openSettings(section = 'profile') {
 
 // ================= Güncellemeler (masaüstü) =================
 const CHECK_FAILED = 'Güncellemeler denetlenemedi. İnternete bağlanınca tekrar dene.';
+const UPDATE_CHECK_TIMEOUT_MS = 20000;
 const U = { current: '', pending: null, installing: false, percent: 0 };
 const safeLocal = () => { try { return localStorage; } catch { return null; } };
 const channel = () => updateChannel(safeLocal());
@@ -1146,13 +1150,13 @@ async function checkUpdate() {
   if (r?.currentVersion) U.current = String(r.currentVersion);
   return gateAction(r) === 'install' ? { update: { version: r.version, channel: ch } } : { upToDate: true };
 }
-// Her zaman bir ileti döner: başarıyla bitip uygulama yeniden başlamadıysa da.
+// Her zaman {ok, text} döner: başarıyla bitip uygulama yeniden başlamadıysa da (ok: true).
 async function runInstall(version, ch) {
   U.installing = true; setProgress(0);
   try {
     await invoke('install_update', { expectedVersion: version, channel: ch });
-    return 'Güncelleme yüklendi. Muhabbet\'i kapatıp yeniden aç.';
-  } catch (err) { console.warn('install_update', err); return updateErrorText(err); }
+    return { ok: true, text: 'Güncelleme yüklendi. Muhabbet\'i kapatıp yeniden aç.' };
+  } catch (err) { console.warn('install_update', err); return { ok: false, text: updateErrorText(err) }; }
   finally { U.installing = false; }
 }
 // Açılışta zorunlu: bir sürüm varsa yüklenmeden uygulama açılmaz. Başarısız yükleme
@@ -1163,7 +1167,12 @@ async function updateGate() {
     splash(true, 'Güncellemeler denetleniyor…');
     const ch = channel();
     let r;
-    try { r = await invoke('check_for_update', { channel: ch }); } catch (err) { console.warn('check_for_update', err); r = err instanceof Error ? err : new Error(String(err)); }
+    // Denetim süre sınırlı; yükleme (install_update) sınırsızdır. Süre dolarsa Error yolu: toast + devam.
+    let timer;
+    const timeout = new Promise((resolve) => { timer = setTimeout(() => resolve(new Error('check timeout')), UPDATE_CHECK_TIMEOUT_MS); });
+    try { r = await Promise.race([invoke('check_for_update', { channel: ch }), timeout]); } catch (err) { console.warn('check_for_update', err); r = err instanceof Error ? err : new Error(String(err)); }
+    clearTimeout(timer);
+    // Başarısız yüklemeden sonra yeniden denetim de başarısız olursa eski sürümle devam edilir: bilerek (denetim başarısızsa devam).
     if (gateAction(r) !== 'install') {
       if (r instanceof Error) toast(CHECK_FAILED);
       else if (r?.currentVersion) U.current = String(r.currentVersion);
@@ -1177,8 +1186,8 @@ async function updateGate() {
     $('#update-gate-bar').classList.remove('hidden');
     $('#update-gate-retry').classList.add('hidden');
     gate.classList.remove('hidden');
-    const msg = await runInstall(version, ch);
-    $('#update-gate-text').textContent = msg;
+    const res = await runInstall(version, ch);
+    $('#update-gate-text').textContent = res.text;
     $('#update-gate-bar').classList.add('hidden');
     $('#update-gate-retry').classList.remove('hidden');
     await new Promise((resolve) => $('#update-gate-retry').addEventListener('click', resolve, { once: true }));
@@ -1196,11 +1205,11 @@ $('#update-banner-install').addEventListener('click', async () => {
   const btn = $('#update-banner-install'); btn.disabled = true;
   $('#update-banner-text').textContent = `Muhabbet ${u.version} indiriliyor…`;
   $('#update-banner-bar').classList.remove('hidden');
-  const msg = await runInstall(u.version, u.channel);
+  const res = await runInstall(u.version, u.channel);
   $('#update-banner-bar').classList.add('hidden');
   $('#update-banner-text').textContent = 'Yeni sürüm hazır: ' + u.version;
   btn.disabled = false;
-  toast(msg);
+  toast(res.text, res.ok ? 'ok' : 'error');
 });
 // Başlangıçtan 8 sn sonra, sonra 6 saatte bir.
 function startUpdateChecks() {

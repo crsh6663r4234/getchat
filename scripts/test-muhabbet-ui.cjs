@@ -107,6 +107,9 @@ test('dialogs and menus stack above the splash and settings, toasts above dialog
   const settings = zIndex(css, '.settings');
   const modal = zIndex(css, '.modal-back');
   const pop = zIndex(css, '.popover');
+  const gate = zIndex(css, '.update-gate');
+  assert.ok(gate > splash, `.update-gate (${gate}) above .splash (${splash})`);
+  assert.ok(gate < modal, `.update-gate (${gate}) below .modal-back (${modal})`);
   // The server dialog opens from the splash's "Sunucuyu değiştir" (desktop).
   assert.ok(modal > splash, `.modal-back (${modal}) above .splash (${splash})`);
   assert.ok(modal > settings, `.modal-back (${modal}) above .settings (${settings})`);
@@ -486,6 +489,19 @@ test('the settings and update code only looks up ids index.html defines, in Turk
   assert.match(main, /import \{[^}]*updateChannel[^}]*gateAction[^}]*\} from '\.\/updates\.js'|import \{[^}]*gateAction[^}]*updateChannel[^}]*\} from '\.\/updates\.js'/);
   // the mandatory gate runs before the session starts, only on the desktop
   assert.match(main, /if \(isTauri\) await updateGate\(\);\s*\n\s*boot\(\);/);
+});
+
+test('the recovery key field is masked by default with a Göster toggle; the start-up check is time-limited', () => {
+  const main = read('main.js');
+  const account = main.slice(main.indexOf('account: () => {'), main.indexOf('updates: () => {'));
+  assert.match(account, /const keyInput = h\('input', \{ type: 'password'/, 'masked by default');
+  assert.ok(account.includes("'Göster'"), 'Göster toggle');
+  assert.match(account, /writeText\(S\.recoveryKey\)/, 'Kopyala copies the real key');
+  assert.match(main, /const UPDATE_CHECK_TIMEOUT_MS = \d+;/);
+  const gate = main.slice(main.indexOf('async function updateGate'));
+  assert.match(gate, /Promise\.race\(\[invoke\('check_for_update'/);
+  assert.doesNotMatch(gate.slice(0, gate.indexOf('runInstall')), /race\(\[invoke\('install_update'/);
+  assert.match(main, /return \{ ok: true, text:/);
 });
 
 (async () => {

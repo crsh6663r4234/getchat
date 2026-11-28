@@ -626,6 +626,6 @@ select { color: var(--text); }
   background: var(--bg-3); border: 1px solid var(--line); border-left: 3px solid var(--ok); border-radius: 10px; padding: 10px 12px 10px 14px; box-shadow: 0 12px 36px rgba(0,0,0,.4); font-size: 14px; }
 .update-banner .u-progress { width: 120px; }
 .key-box { display: flex; gap: 8px; align-items: center; }
-.key-box input { flex: 1; font-family: ui-monospace, Consolas, monospace; font-size: 13px; }
+.key-box input { flex: 1; min-width: 0; font-family: ui-monospace, Consolas, monospace; font-size: 13px; }
 .s-status { color: var(--muted); font-size: 13px; margin: 0; }
 .s-status.bad { color: var(--danger); }
