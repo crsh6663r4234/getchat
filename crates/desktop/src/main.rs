@@ -1,46 +1,15 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-mod crypto;
-mod crypto_attachments;
-mod identity_recovery;
-#[cfg(feature = "sqlcipher-vault")]
-mod secure_vault;
-
 use serde::Serialize;
-use std::{
-    fs,
-    path::PathBuf,
-    sync::{Arc, Mutex},
-};
+use std::{fs, path::PathBuf};
 use tauri::{
     menu::{Menu, MenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
     webview::{PermissionKind, PermissionResponse},
     Emitter, Manager, State, WindowEvent,
 };
-use tauri_plugin_deep_link::DeepLinkExt;
 use tauri_plugin_notification::NotificationExt;
 use tauri_plugin_updater::UpdaterExt;
-
-#[tauri::command]
-fn split_identity_recovery(
-    account_id: String,
-    recovery_capability: String,
-) -> Result<identity_recovery::RecoveryKit, String> {
-    let capability = zeroize::Zeroizing::new(recovery_capability);
-    identity_recovery::split(&account_id, &capability)
-}
-
-#[tauri::command]
-fn restore_identity_recovery(
-    manifest: identity_recovery::Manifest,
-    shares: Vec<identity_recovery::RecoveryShare>,
-    account_id: String,
-    external_anchor: String,
-) -> Result<String, String> {
-    identity_recovery::recover(&manifest, &shares, &account_id, &external_anchor)
-        .map(|value| value.to_string())
-}
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -118,12 +87,10 @@ async fn install_update(
         .check()
         .await
         .map_err(|error| error.to_string())?
-        .ok_or_else(|| "There is no update available right now.".to_string())?;
+        .ok_or_else(|| "Şu an yüklenecek bir güncelleme yok.".to_string())?;
 
     if update.version != expected_version {
-        return Err(
-            "A newer release was published. Check for updates again before installing.".into(),
-        );
+        return Err("Daha yeni bir sürüm yayımlandı. Güncellemeleri yeniden denetle.".into());
     }
 
     let progress_app = app.clone();
@@ -155,7 +122,7 @@ fn show_desktop_notification(
     let title: String = title.chars().take(80).collect();
     let body: String = body.chars().take(240).collect();
     if title.is_empty() || body.is_empty() {
-        return Err("A notification title and message are required.".into());
+        return Err("Bildirim başlığı ve metni gerekli.".into());
     }
     app.notification()
         .builder()
@@ -167,550 +134,11 @@ fn show_desktop_notification(
 
 struct DesktopState {
     api_base: String,
-    crypto_db: sqlx::SqlitePool,
-}
-
-#[derive(Default)]
-struct PendingGroupInvites(Arc<Mutex<Vec<String>>>);
-
-fn group_invite_code_from_deep_link(url: &str) -> Option<String> {
-    let code = url.strip_prefix("ghostchat://invite/")?;
-    if code.len() != 43
-        || !code
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')
-    {
-        return None;
-    }
-    Some(code.to_string())
-}
-
-fn queue_group_invite_urls(queue: &Arc<Mutex<Vec<String>>>, urls: impl Iterator<Item = String>) {
-    let Ok(mut pending) = queue.lock() else {
-        return;
-    };
-    for url in urls {
-        if let Some(code) = group_invite_code_from_deep_link(&url) {
-            if pending.len() == 8 {
-                pending.remove(0);
-            }
-            pending.push(code);
-        }
-    }
-}
-
-#[tauri::command]
-fn take_pending_group_invites(pending: State<'_, PendingGroupInvites>) -> Vec<String> {
-    pending
-        .0
-        .lock()
-        .map(|mut codes| std::mem::take(&mut *codes))
-        .unwrap_or_default()
 }
 
 #[tauri::command]
 fn api_base(state: State<'_, DesktopState>) -> String {
     state.api_base.clone()
-}
-
-#[tauri::command]
-async fn crypto_prepare_device(
-    state: State<'_, DesktopState>,
-    user_id: String,
-) -> Result<crypto::DevicePreparation, String> {
-    crypto::prepare_device(&state.crypto_db, &user_id).await
-}
-
-#[tauri::command]
-async fn crypto_inspect_key_package(
-    state: State<'_, DesktopState>,
-    peer_user_id: String,
-    peer_device_id: String,
-    payload: String,
-) -> Result<crypto::KeyPackageInspection, String> {
-    crypto::inspect_key_package(&state.crypto_db, &peer_user_id, &peer_device_id, &payload).await
-}
-
-#[tauri::command]
-async fn crypto_create_direct_group(
-    state: State<'_, DesktopState>,
-    user_id: String,
-    conversation_id: String,
-    peer_user_id: String,
-    peer_device_id: String,
-    peer_package_payload: String,
-) -> Result<crypto::DirectGroupStart, String> {
-    crypto::create_direct_group(
-        &state.crypto_db,
-        &user_id,
-        &conversation_id,
-        &peer_user_id,
-        &peer_device_id,
-        &peer_package_payload,
-    )
-    .await
-}
-
-#[tauri::command]
-async fn crypto_create_group(
-    state: State<'_, DesktopState>,
-    user_id: String,
-    conversation_id: String,
-    peers: Vec<crypto::GroupPeerKeyPackage>,
-) -> Result<crypto::DirectGroupStart, String> {
-    crypto::create_group(&state.crypto_db, &user_id, &conversation_id, &peers).await
-}
-
-#[tauri::command]
-async fn crypto_get_pending_group_membership_update(
-    state: State<'_, DesktopState>,
-    user_id: String,
-    conversation_id: String,
-) -> Result<Option<crypto::GroupMembershipUpdate>, String> {
-    crypto::get_pending_group_membership_update(&state.crypto_db, &user_id, &conversation_id).await
-}
-
-#[tauri::command]
-async fn crypto_prepare_group_membership_update(
-    state: State<'_, DesktopState>,
-    user_id: String,
-    conversation_id: String,
-    expected_member_ids: Vec<String>,
-    peers: Vec<crypto::GroupPeerKeyPackage>,
-    expected_commit_seq: Option<i64>,
-) -> Result<crypto::GroupMembershipUpdate, String> {
-    crypto::prepare_group_membership_update(
-        &state.crypto_db,
-        &user_id,
-        &conversation_id,
-        &expected_member_ids,
-        &peers,
-        expected_commit_seq,
-    )
-    .await
-}
-
-#[tauri::command]
-async fn crypto_prepare_group_removal_update(
-    state: State<'_, DesktopState>,
-    user_id: String,
-    conversation_id: String,
-    expected_member_ids: Vec<String>,
-    removed_member_ids: Vec<String>,
-    expected_commit_seq: Option<i64>,
-) -> Result<crypto::GroupMembershipUpdate, String> {
-    crypto::prepare_group_removal_update(
-        &state.crypto_db,
-        &user_id,
-        &conversation_id,
-        &expected_member_ids,
-        &removed_member_ids,
-        expected_commit_seq,
-    )
-    .await
-}
-
-#[tauri::command]
-async fn crypto_prepare_deleted_member_removal(
-    state: State<'_, DesktopState>,
-    user_id: String,
-    conversation_id: String,
-    expected_member_ids: Vec<String>,
-    deleted_member_ids: Vec<String>,
-    exclude_member_ids: Option<Vec<String>>,
-    expected_commit_seq: Option<i64>,
-) -> Result<Option<crypto::GroupMembershipUpdate>, String> {
-    crypto::prepare_deleted_member_removal_excluding(
-        &state.crypto_db,
-        &user_id,
-        &conversation_id,
-        &expected_member_ids,
-        &deleted_member_ids,
-        &exclude_member_ids.unwrap_or_default(),
-        expected_commit_seq,
-    )
-    .await
-}
-
-#[tauri::command]
-async fn crypto_prepare_group_leave_proposal(
-    state: State<'_, DesktopState>,
-    user_id: String,
-    conversation_id: String,
-    expected_member_ids: Vec<String>,
-) -> Result<crypto::GroupMembershipUpdate, String> {
-    crypto::prepare_group_leave_proposal(
-        &state.crypto_db,
-        &user_id,
-        &conversation_id,
-        &expected_member_ids,
-    )
-    .await
-}
-
-#[tauri::command]
-async fn crypto_prepare_group_leave_commit(
-    state: State<'_, DesktopState>,
-    user_id: String,
-    conversation_id: String,
-    operation_id: String,
-    leaving_user_id: String,
-    expected_member_ids: Vec<String>,
-    expected_commit_seq: Option<i64>,
-) -> Result<crypto::GroupMembershipUpdate, String> {
-    crypto::prepare_group_leave_commit(
-        &state.crypto_db,
-        &user_id,
-        &conversation_id,
-        &operation_id,
-        &leaving_user_id,
-        &expected_member_ids,
-        expected_commit_seq,
-    )
-    .await
-}
-
-#[tauri::command]
-async fn crypto_forget_group_state(
-    state: State<'_, DesktopState>,
-    user_id: String,
-    conversation_id: String,
-) -> Result<(), String> {
-    crypto::forget_group_state(&state.crypto_db, &user_id, &conversation_id).await
-}
-
-#[tauri::command]
-async fn crypto_apply_setup_generation(
-    state: State<'_, DesktopState>,
-    user_id: String,
-    conversation_id: String,
-    generation: i64,
-) -> Result<bool, String> {
-    crypto::apply_setup_generation(&state.crypto_db, &user_id, &conversation_id, generation).await
-}
-
-#[tauri::command]
-async fn crypto_finalize_group_membership_update(
-    state: State<'_, DesktopState>,
-    user_id: String,
-    conversation_id: String,
-    operation_id: String,
-) -> Result<String, String> {
-    crypto::finalize_group_membership_update(
-        &state.crypto_db,
-        &user_id,
-        &conversation_id,
-        &operation_id,
-    )
-    .await
-}
-
-#[tauri::command]
-async fn crypto_get_pending_bootstrap(
-    state: State<'_, DesktopState>,
-    user_id: String,
-    conversation_id: String,
-) -> Result<Option<crypto::DirectGroupStart>, String> {
-    crypto::get_pending_bootstrap(&state.crypto_db, &user_id, &conversation_id).await
-}
-
-#[tauri::command]
-async fn crypto_clear_pending_bootstrap(
-    state: State<'_, DesktopState>,
-    user_id: String,
-    conversation_id: String,
-) -> Result<(), String> {
-    crypto::clear_pending_bootstrap(&state.crypto_db, &user_id, &conversation_id).await
-}
-
-#[tauri::command]
-async fn crypto_encrypt_text(
-    state: State<'_, DesktopState>,
-    user_id: String,
-    conversation_id: String,
-    client_message_id: String,
-    content: String,
-) -> Result<crypto::EncryptedApplicationMessage, String> {
-    crypto::encrypt_text(
-        &state.crypto_db,
-        &user_id,
-        &conversation_id,
-        &client_message_id,
-        &content,
-    )
-    .await
-}
-
-#[tauri::command]
-async fn crypto_reencrypt_text(
-    state: State<'_, DesktopState>,
-    user_id: String,
-    conversation_id: String,
-    client_message_id: String,
-) -> Result<crypto::EncryptedApplicationMessage, String> {
-    crypto::reencrypt_text(
-        &state.crypto_db,
-        &user_id,
-        &conversation_id,
-        &client_message_id,
-    )
-    .await
-}
-
-#[tauri::command]
-async fn crypto_get_cached_sent_text(
-    state: State<'_, DesktopState>,
-    user_id: String,
-    conversation_id: String,
-    sender_id: String,
-    client_message_id: String,
-) -> Result<Option<String>, String> {
-    crypto::get_cached_sent_text(
-        &state.crypto_db,
-        &user_id,
-        &conversation_id,
-        &sender_id,
-        &client_message_id,
-    )
-    .await
-}
-
-#[tauri::command]
-async fn crypto_get_cached_text_state(
-    state: State<'_, DesktopState>,
-    user_id: String,
-    conversation_id: String,
-    sender_id: String,
-    client_message_id: String,
-    payload: Option<String>,
-) -> Result<crypto::CachedTextState, String> {
-    crypto::get_cached_text_state(
-        &state.crypto_db,
-        &user_id,
-        &conversation_id,
-        &sender_id,
-        &client_message_id,
-        payload.as_deref(),
-    )
-    .await
-}
-
-#[tauri::command]
-#[allow(clippy::too_many_arguments)]
-async fn crypto_process_event(
-    state: State<'_, DesktopState>,
-    user_id: String,
-    conversation_id: String,
-    sender_id: String,
-    client_message_id: Option<String>,
-    event_sequence: Option<i64>,
-    conversation_is_group: bool,
-    expected_member_ids: Vec<String>,
-    deleted_member_ids: Option<Vec<String>>,
-    payload: String,
-) -> Result<crypto::CryptoEventResult, String> {
-    crypto::process_crypto_event_with_deleted(
-        &state.crypto_db,
-        &user_id,
-        &conversation_id,
-        &sender_id,
-        client_message_id.as_deref(),
-        event_sequence,
-        conversation_is_group,
-        &expected_member_ids,
-        deleted_member_ids.as_deref().unwrap_or_default(),
-        &payload,
-    )
-    .await
-}
-
-#[tauri::command]
-async fn crypto_discard_group_membership_update(
-    state: State<'_, DesktopState>,
-    user_id: String,
-    conversation_id: String,
-    operation_id: String,
-) -> Result<(), String> {
-    crypto::discard_group_membership_update(
-        &state.crypto_db,
-        &user_id,
-        &conversation_id,
-        &operation_id,
-    )
-    .await
-}
-
-#[tauri::command]
-#[allow(clippy::too_many_arguments)]
-async fn crypto_inspect_event(
-    state: State<'_, DesktopState>,
-    user_id: String,
-    conversation_id: String,
-    sender_id: String,
-    event_sequence: i64,
-    conversation_is_group: bool,
-    expected_member_ids: Vec<String>,
-    deleted_member_ids: Option<Vec<String>>,
-    payload: String,
-) -> Result<crypto::CryptoEventResult, String> {
-    crypto::inspect_crypto_event(
-        &state.crypto_db,
-        &user_id,
-        &conversation_id,
-        &sender_id,
-        event_sequence,
-        conversation_is_group,
-        &expected_member_ids,
-        deleted_member_ids.as_deref().unwrap_or_default(),
-        &payload,
-    )
-    .await
-}
-
-#[tauri::command]
-async fn crypto_decode_pending_history(
-    state: State<'_, DesktopState>,
-    user_id: String,
-    conversation_id: String,
-    sender_id: String,
-    client_message_id: String,
-    conversation_is_group: bool,
-    payload: String,
-) -> Result<crypto::CryptoEventResult, String> {
-    crypto::decode_history_before_pending_commits(
-        &state.crypto_db,
-        &user_id,
-        &conversation_id,
-        &sender_id,
-        &client_message_id,
-        conversation_is_group,
-        &payload,
-    )
-    .await
-}
-
-#[tauri::command]
-async fn crypto_get_event_cursor(
-    state: State<'_, DesktopState>,
-    user_id: String,
-    conversation_id: String,
-) -> Result<Option<i64>, String> {
-    crypto::get_crypto_event_cursor(&state.crypto_db, &user_id, &conversation_id).await
-}
-
-#[tauri::command]
-async fn crypto_advance_event_cursor(
-    state: State<'_, DesktopState>,
-    user_id: String,
-    conversation_id: String,
-    sequence: i64,
-) -> Result<i64, String> {
-    crypto::advance_crypto_event_cursor(&state.crypto_db, &user_id, &conversation_id, sequence)
-        .await
-}
-
-#[tauri::command]
-async fn crypto_upload_encrypted_attachment(
-    app: tauri::AppHandle,
-    conversation_id: String,
-    server_base: String,
-    token: String,
-) -> Result<Option<crypto_attachments::EncryptedAttachmentManifest>, String> {
-    crypto_attachments::upload(app, conversation_id, server_base, token).await
-}
-
-#[tauri::command]
-async fn crypto_download_encrypted_attachment(
-    app: tauri::AppHandle,
-    server_base: String,
-    token: String,
-    manifest: crypto_attachments::EncryptedAttachmentManifest,
-) -> Result<Option<String>, String> {
-    crypto_attachments::download(app, server_base, token, manifest).await
-}
-
-#[tauri::command]
-async fn crypto_has_direct_group(
-    state: State<'_, DesktopState>,
-    user_id: String,
-    conversation_id: String,
-) -> Result<bool, String> {
-    crypto::has_direct_group(&state.crypto_db, &user_id, &conversation_id).await
-}
-
-#[tauri::command]
-async fn crypto_direct_peer_fingerprint(
-    state: State<'_, DesktopState>,
-    user_id: String,
-    peer_user_id: String,
-    conversation_id: String,
-) -> Result<Option<String>, String> {
-    crypto::direct_peer_fingerprint(&state.crypto_db, &user_id, &peer_user_id, &conversation_id)
-        .await
-}
-
-#[tauri::command]
-async fn crypto_group_fingerprint(
-    state: State<'_, DesktopState>,
-    user_id: String,
-    conversation_id: String,
-) -> Result<Option<String>, String> {
-    crypto::group_fingerprint(&state.crypto_db, &user_id, &conversation_id).await
-}
-
-#[tauri::command]
-async fn crypto_planner_key(
-    state: State<'_, DesktopState>,
-    user_id: String,
-    conversation_id: String,
-    epoch: Option<u64>,
-) -> Result<Option<crypto::PlannerKeyInfo>, String> {
-    crypto::planner_key(&state.crypto_db, &user_id, &conversation_id, epoch).await
-}
-
-#[tauri::command]
-async fn crypto_planner_seal(
-    state: State<'_, DesktopState>,
-    user_id: String,
-    conversation_id: String,
-    kind: String,
-    item_id: String,
-    plaintext: String,
-) -> Result<crypto::PlannerSealed, String> {
-    crypto::planner_seal(
-        &state.crypto_db,
-        &user_id,
-        &conversation_id,
-        &kind,
-        &item_id,
-        &plaintext,
-    )
-    .await
-}
-
-#[allow(clippy::too_many_arguments)]
-#[tauri::command]
-async fn crypto_planner_open(
-    state: State<'_, DesktopState>,
-    user_id: String,
-    conversation_id: String,
-    kind: String,
-    item_id: String,
-    epoch: u64,
-    key_id: String,
-    ciphertext: String,
-) -> Result<Option<String>, String> {
-    crypto::planner_open(
-        &state.crypto_db,
-        &user_id,
-        &conversation_id,
-        &kind,
-        &item_id,
-        epoch,
-        &key_id,
-        &ciphertext,
-    )
-    .await
 }
 
 #[tauri::command]
@@ -726,21 +154,6 @@ fn credential_set(server_key: String, token: String) -> Result<(), String> {
 #[tauri::command]
 fn credential_delete(server_key: String) -> Result<(), String> {
     windows_credential::delete(&server_key)
-}
-
-#[tauri::command]
-fn credential_get_pending_recovery(server_key: String) -> Result<Option<String>, String> {
-    windows_credential::get_pending_recovery(&server_key)
-}
-
-#[tauri::command]
-fn credential_set_pending_recovery(server_key: String, token: String) -> Result<(), String> {
-    windows_credential::set_pending_recovery(&server_key, &token)
-}
-
-#[tauri::command]
-fn credential_delete_pending_recovery(server_key: String) -> Result<(), String> {
-    windows_credential::delete_pending_recovery(&server_key)
 }
 
 #[tauri::command]
@@ -764,6 +177,40 @@ fn app_database_path(app: &tauri::AppHandle) -> Result<PathBuf, Box<dyn std::err
     Ok(directory.join("muhabbet.sqlite"))
 }
 
+#[cfg(any(windows, test))]
+const RUN_VALUE: &str = "Muhabbet";
+#[cfg(any(windows, test))]
+const OLD_RUN_VALUE: &str = "GhostChat";
+
+/// What to do with the two Run values at start-up: `(write Muhabbet, delete
+/// GhostChat)`. GhostChat's Run value points at the old exe path, so the
+/// choice made there is carried over to the `Muhabbet` value and the old value
+/// is removed. Muhabbet is also rewritten when it names another command (the
+/// app moved).
+#[cfg(any(windows, test))]
+fn run_entry_repair(
+    ghostchat: Option<&str>,
+    muhabbet: Option<&str>,
+    command: &str,
+) -> (bool, bool) {
+    let write = ghostchat.is_some() || muhabbet.is_some_and(|current| current != command);
+    (write, ghostchat.is_some())
+}
+
+/// The Credential Manager target of `kind` (`Session` or `Recovery`) for a
+/// server. Muhabbet has its own names; GhostChat's `GhostChat.*` entries are
+/// never read, written or deleted.
+#[cfg(any(windows, test))]
+fn credential_target(server_key: &str, kind: &str) -> Result<Vec<u16>, String> {
+    if server_key.len() != 64 || !server_key.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return Err("Invalid server credential key.".into());
+    }
+    Ok(format!("Muhabbet.{kind}.{server_key}")
+        .encode_utf16()
+        .chain(std::iter::once(0))
+        .collect())
+}
+
 #[tauri::command]
 fn get_start_at_login() -> Result<bool, String> {
     #[cfg(windows)]
@@ -777,7 +224,7 @@ fn get_start_at_login() -> Result<bool, String> {
                 Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(false),
                 Err(error) => return Err(error.to_string()),
             };
-        match run_key.get_value::<String, _>("GhostChat") {
+        match run_key.get_value::<String, _>(RUN_VALUE) {
             Ok(_) => Ok(true),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
             Err(error) => Err(error.to_string()),
@@ -803,10 +250,10 @@ fn set_start_at_login(enabled: bool) -> Result<(), String> {
             let executable = std::env::current_exe().map_err(|error| error.to_string())?;
             let command = format!("\"{}\"", executable.display());
             run_key
-                .set_value("GhostChat", &command)
+                .set_value(RUN_VALUE, &command)
                 .map_err(|error| error.to_string())
         } else {
-            match run_key.delete_value("GhostChat") {
+            match run_key.delete_value(RUN_VALUE) {
                 Ok(()) => Ok(()),
                 Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
                 Err(error) => Err(error.to_string()),
@@ -816,19 +263,67 @@ fn set_start_at_login(enabled: bool) -> Result<(), String> {
     #[cfg(not(windows))]
     {
         let _ = enabled;
-        Err("Starting GhostChat with Windows is only available on Windows.".to_string())
+        Err("Windows ile başlatma yalnızca Windows'ta var.".to_string())
     }
+}
+
+/// Carries a start-at-login choice made in GhostChat over to Muhabbet (see
+/// `run_entry_repair`). This is the only place that touches GhostChat's Run
+/// value, and it only deletes it.
+#[cfg(windows)]
+fn repair_run_entries() -> Result<(), String> {
+    use winreg::{enums::HKEY_CURRENT_USER, RegKey};
+
+    let executable = std::env::current_exe().map_err(|error| error.to_string())?;
+    let command = format!("\"{}\"", executable.display());
+    let current_user = RegKey::predef(HKEY_CURRENT_USER);
+    let run_key =
+        match current_user.open_subkey("Software\\Microsoft\\Windows\\CurrentVersion\\Run") {
+            Ok(key) => key,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            Err(error) => return Err(error.to_string()),
+        };
+    let read = |name: &str| match run_key.get_value::<String, _>(name) {
+        Ok(value) => Ok(Some(value)),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error.to_string()),
+    };
+    let ghostchat = read(OLD_RUN_VALUE)?;
+    let muhabbet = read(RUN_VALUE)?;
+    let (write, delete) = run_entry_repair(ghostchat.as_deref(), muhabbet.as_deref(), &command);
+    if write || delete {
+        let (writable, _) = current_user
+            .create_subkey("Software\\Microsoft\\Windows\\CurrentVersion\\Run")
+            .map_err(|error| error.to_string())?;
+        if write {
+            writable
+                .set_value(RUN_VALUE, &command)
+                .map_err(|error| error.to_string())?;
+        }
+        if delete {
+            match writable.delete_value(OLD_RUN_VALUE) {
+                Ok(()) => {}
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                Err(error) => return Err(error.to_string()),
+            }
+        }
+    }
+    Ok(())
 }
 
 fn main() {
     #[cfg(all(windows, not(debug_assertions)))]
     install_panic_dialog();
 
+    #[cfg(windows)]
+    if let Err(error) = repair_run_entries() {
+        eprintln!("Muhabbet could not update its start-at-login entry: {error}");
+    }
+
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             show_main_window(app);
         }))
-        .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .on_permission_request(|_, permission| match permission {
@@ -844,42 +339,16 @@ fn main() {
             }
         })
         .setup(|app| {
-            app.manage(PendingGroupInvites::default());
-            #[cfg(target_os = "linux")]
-            app.deep_link().register_all()?;
-            // Windows installers register the protocol handler themselves. In a
-            // development build this is only a convenience; restricted Windows
-            // environments may deny the per-user registry write, which must not
-            // prevent the desktop app from starting.
-            #[cfg(all(debug_assertions, windows))]
-            if let Err(error) = app.deep_link().register_all() {
-                eprintln!("GhostChat could not register its development invite link: {error}");
-            }
-            let pending_group_invites = app.state::<PendingGroupInvites>().0.clone();
-            if let Some(urls) = app.deep_link().get_current()? {
-                queue_group_invite_urls(
-                    &pending_group_invites,
-                    urls.into_iter().map(|url| url.to_string()),
-                );
-            }
-            let app_handle = app.handle().clone();
-            app.deep_link().on_open_url(move |event| {
-                queue_group_invite_urls(
-                    &pending_group_invites,
-                    event.urls().iter().map(ToString::to_string),
-                );
-                let _ = app_handle.emit("ghostchat:group-invite-ready", ());
-            });
-            let open_item = MenuItem::with_id(app, "open", "Open GhostChat", true, None::<&str>)?;
-            let quit_item = MenuItem::with_id(app, "quit", "Quit GhostChat", true, None::<&str>)?;
+            let open_item = MenuItem::with_id(app, "open", "Muhabbet'i aç", true, None::<&str>)?;
+            let quit_item = MenuItem::with_id(app, "quit", "Çıkış", true, None::<&str>)?;
             let tray_menu = Menu::with_items(app, &[&open_item, &quit_item])?;
             let tray_icon = app
                 .default_window_icon()
                 .cloned()
-                .ok_or_else(|| std::io::Error::other("GhostChat tray icon is missing"))?;
+                .ok_or_else(|| std::io::Error::other("Muhabbet tray icon is missing"))?;
             TrayIconBuilder::new()
                 .icon(tray_icon)
-                .tooltip("GhostChat")
+                .tooltip("Muhabbet")
                 .menu(&tray_menu)
                 .show_menu_on_left_click(false)
                 .on_menu_event(|app, event| match event.id().as_ref() {
@@ -906,20 +375,19 @@ fn main() {
             let database_path = app_database_path(app.handle())?;
             let attachment_dir = database_path
                 .parent()
-                .ok_or_else(|| std::io::Error::other("GhostChat data directory is missing"))?
-                .join("attachments");
+                .ok_or_else(|| std::io::Error::other("Muhabbet data directory is missing"))?
+                .join("muhabbet-uploads");
             let path = database_path.to_string_lossy().to_string();
-            let (api, crypto_db) = tauri::async_runtime::block_on(async move {
-                let db = match crypto::open_local_database(&path).await {
+            let api = tauri::async_runtime::block_on(async move {
+                let db = match ghostchat_server::open_database(&path).await {
                     Ok(db) => db,
-                    Err(crypto::LocalDatabaseError::BackupFailed(error)) => {
+                    Err(error) if ghostchat_server::is_pre_upgrade_backup_error(&error) => {
                         eprintln!("{error}");
                         show_startup_backup_failure();
                         std::process::exit(1);
                     }
                     Err(error) => return Err(error.to_string()),
                 };
-                let crypto_db = db.clone();
                 let state =
                     ghostchat_server::build_state_with_attachment_dir(db, attachment_dir).await;
                 let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
@@ -928,73 +396,31 @@ fn main() {
                 let address = listener.local_addr().map_err(|error| error.to_string())?;
                 tauri::async_runtime::spawn(async move {
                     if let Err(error) = ghostchat_server::serve(listener, state).await {
-                        eprintln!("GhostChat local service stopped: {error}");
+                        eprintln!("Muhabbet local service stopped: {error}");
                     }
                 });
-                Ok::<(String, sqlx::SqlitePool), String>((format!("http://{address}"), crypto_db))
+                Ok::<String, String>(format!("http://{address}"))
             })
             .map_err(std::io::Error::other)?;
-            app.manage(DesktopState {
-                api_base: api,
-                crypto_db,
-            });
+            app.manage(DesktopState { api_base: api });
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            split_identity_recovery,
-            restore_identity_recovery,
             api_base,
             credential_get,
             credential_set,
             credential_delete,
-            credential_get_pending_recovery,
-            credential_set_pending_recovery,
-            credential_delete_pending_recovery,
             credential_get_recovery,
             credential_set_recovery,
             credential_delete_recovery,
-            crypto_prepare_device,
-            crypto_inspect_key_package,
-            crypto_create_direct_group,
-            crypto_create_group,
-            crypto_get_pending_group_membership_update,
-            crypto_prepare_group_membership_update,
-            crypto_prepare_group_removal_update,
-            crypto_prepare_deleted_member_removal,
-            crypto_prepare_group_leave_proposal,
-            crypto_prepare_group_leave_commit,
-            crypto_forget_group_state,
-            crypto_apply_setup_generation,
-            crypto_finalize_group_membership_update,
-            crypto_get_pending_bootstrap,
-            crypto_clear_pending_bootstrap,
-            crypto_encrypt_text,
-            crypto_reencrypt_text,
-            crypto_get_cached_sent_text,
-            crypto_get_cached_text_state,
-            crypto_process_event,
-            crypto_decode_pending_history,
-            crypto_inspect_event,
-            crypto_discard_group_membership_update,
-            crypto_get_event_cursor,
-            crypto_advance_event_cursor,
-            crypto_upload_encrypted_attachment,
-            crypto_download_encrypted_attachment,
-            crypto_has_direct_group,
-            crypto_direct_peer_fingerprint,
-            crypto_group_fingerprint,
-            crypto_planner_key,
-            crypto_planner_seal,
-            crypto_planner_open,
             get_start_at_login,
             set_start_at_login,
-            take_pending_group_invites,
             check_for_update,
             install_update,
             show_desktop_notification
         ])
         .run(tauri::generate_context!())
-        .expect("GhostChat failed to start");
+        .expect("Muhabbet failed to start");
 }
 
 fn show_main_window(app: &tauri::AppHandle) {
@@ -1005,37 +431,11 @@ fn show_main_window(app: &tauri::AppHandle) {
     }
 }
 
-/// The user's preferred UI languages, most preferred first.
-fn system_languages() -> Vec<String> {
-    #[cfg(windows)]
-    {
-        use winreg::{enums::HKEY_CURRENT_USER, RegKey};
-        let user = RegKey::predef(HKEY_CURRENT_USER);
-        if let Ok(languages) = user
-            .open_subkey("Control Panel\\Desktop")
-            .and_then(|key| key.get_value::<Vec<String>, _>("PreferredUILanguages"))
-        {
-            if !languages.is_empty() {
-                return languages;
-            }
-        }
-        user.open_subkey("Control Panel\\International")
-            .and_then(|key| key.get_value::<String, _>("LocaleName"))
-            .map(|locale| vec![locale])
-            .unwrap_or_default()
-    }
-    #[cfg(not(windows))]
-    {
-        std::env::var("LANG")
-            .map(|language| vec![language])
-            .unwrap_or_default()
-    }
-}
-
 /// Tells the user that the pre-upgrade safety copy could not be written and
-/// nothing was changed, before GhostChat exits.
+/// nothing was changed, before Muhabbet exits.
 fn show_startup_backup_failure() {
-    let (title, message) = crypto::startup_backup_failure_dialog(&system_languages());
+    let title = "Muhabbet başlatılamadı";
+    let message = "Muhabbet, yükseltmeden önce yerel verilerinin güvenlik kopyasını yazamadı. Hiçbir şey değiştirilmedi. Diskte yer aç, ardından Muhabbet'i yeniden başlat.";
     #[cfg(windows)]
     {
         use windows_sys::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONERROR, MB_OK};
@@ -1060,11 +460,11 @@ fn install_panic_dialog() {
     use windows_sys::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONERROR, MB_OK};
 
     std::panic::set_hook(Box::new(|panic| {
-        let title: Vec<u16> = "GhostChat"
+        let title: Vec<u16> = "Muhabbet"
             .encode_utf16()
             .chain(std::iter::once(0))
             .collect();
-        let message: Vec<u16> = format!("GhostChat could not start.\n\n{panic}")
+        let message: Vec<u16> = format!("Muhabbet başlatılamadı.\n\n{panic}")
             .encode_utf16()
             .chain(std::iter::once(0))
             .collect();
@@ -1081,8 +481,7 @@ fn install_panic_dialog() {
 
 #[cfg(windows)]
 mod windows_credential {
-    #[cfg(not(test))]
-    use rand::RngCore;
+    use super::credential_target;
     use std::{ptr, slice};
     use windows_sys::Win32::Foundation::{GetLastError, ERROR_NOT_FOUND};
     use windows_sys::Win32::Security::Credentials::{
@@ -1094,12 +493,6 @@ mod windows_credential {
     fn wide(value: &str) -> Vec<u16> {
         value.encode_utf16().chain(std::iter::once(0)).collect()
     }
-    fn target(server_key: &str, kind: &str) -> Result<Vec<u16>, String> {
-        if server_key.len() != 64 || !server_key.bytes().all(|byte| byte.is_ascii_hexdigit()) {
-            return Err("Invalid server credential key.".into());
-        }
-        Ok(wide(&format!("GhostChat.{kind}.{server_key}")))
-    }
 
     fn get_at(mut target: Vec<u16>) -> Result<Option<String>, String> {
         let mut credential: *mut CREDENTIALW = ptr::null_mut();
@@ -1107,8 +500,7 @@ mod windows_credential {
             unsafe { CredReadW(target.as_mut_ptr(), CRED_TYPE_GENERIC, 0, &mut credential) };
         if success == 0 {
             // Only a missing credential means "nothing saved". Any other read
-            // failure must not be mistaken for absence: the MLS storage key
-            // would otherwise be regenerated and overwrite the real one.
+            // failure must not be mistaken for absence.
             let error = unsafe { GetLastError() };
             if error == ERROR_NOT_FOUND {
                 return Ok(None);
@@ -1131,15 +523,11 @@ mod windows_credential {
     }
 
     pub fn get(server_key: &str) -> Result<Option<String>, String> {
-        get_at(target(server_key, "Session")?)
-    }
-
-    pub fn get_pending_recovery(server_key: &str) -> Result<Option<String>, String> {
-        get_at(target(server_key, "RecoveryPending")?)
+        get_at(credential_target(server_key, "Session")?)
     }
 
     pub fn get_recovery(server_key: &str) -> Result<Option<String>, String> {
-        get_at(target(server_key, "Recovery")?)
+        get_at(credential_target(server_key, "Recovery")?)
     }
 
     fn set_at(mut target: Vec<u16>, token: &str, username: &str) -> Result<(), String> {
@@ -1171,50 +559,15 @@ mod windows_credential {
     }
 
     pub fn set(server_key: &str, token: &str) -> Result<(), String> {
-        set_at(target(server_key, "Session")?, token, "GhostChat")
-    }
-
-    pub fn set_pending_recovery(server_key: &str, token: &str) -> Result<(), String> {
-        set_at(
-            target(server_key, "RecoveryPending")?,
-            token,
-            "GhostChat recovery backup",
-        )
+        set_at(credential_target(server_key, "Session")?, token, "Muhabbet")
     }
 
     pub fn set_recovery(server_key: &str, token: &str) -> Result<(), String> {
         set_at(
-            target(server_key, "Recovery")?,
+            credential_target(server_key, "Recovery")?,
             token,
-            "GhostChat recovery key",
+            "Muhabbet kurtarma anahtarı",
         )
-    }
-
-    #[cfg(not(test))]
-    pub fn get_or_create_crypto_storage_key() -> Result<Zeroizing<[u8; 32]>, String> {
-        let key_target = wide("GhostChat.MlsStorageKey");
-        if let Some(existing) = get_at(key_target.clone())?.map(Zeroizing::new) {
-            if existing.len() != 64 || !existing.bytes().all(|byte| byte.is_ascii_hexdigit()) {
-                return Err("The saved local MLS storage key is invalid; encrypted data was left untouched.".into());
-            }
-            let mut key = Zeroizing::new([0u8; 32]);
-            for (index, byte) in key.iter_mut().enumerate() {
-                let start = index * 2;
-                *byte = u8::from_str_radix(&existing[start..start + 2], 16)
-                    .map_err(|_| "The saved local MLS storage key is invalid; encrypted data was left untouched.".to_string())?;
-            }
-            return Ok(key);
-        }
-
-        let mut key = Zeroizing::new([0u8; 32]);
-        rand::rngs::OsRng.fill_bytes(&mut *key);
-        let encoded = Zeroizing::new(
-            key.iter()
-                .map(|byte| format!("{byte:02x}"))
-                .collect::<String>(),
-        );
-        set_at(key_target, &encoded, "GhostChat MLS storage key")?;
-        Ok(key)
     }
 
     fn delete_at(mut target: Vec<u16>) -> Result<(), String> {
@@ -1223,15 +576,11 @@ mod windows_credential {
     }
 
     pub fn delete(server_key: &str) -> Result<(), String> {
-        delete_at(target(server_key, "Session")?)
-    }
-
-    pub fn delete_pending_recovery(server_key: &str) -> Result<(), String> {
-        delete_at(target(server_key, "RecoveryPending")?)
+        delete_at(credential_target(server_key, "Session")?)
     }
 
     pub fn delete_recovery(server_key: &str) -> Result<(), String> {
-        delete_at(target(server_key, "Recovery")?)
+        delete_at(credential_target(server_key, "Recovery")?)
     }
 }
 
@@ -1246,27 +595,65 @@ mod windows_credential {
     pub fn delete(_: &str) -> Result<(), String> {
         Ok(())
     }
-    pub fn get_pending_recovery(_: &str) -> Result<Option<String>, String> {
-        Ok(None)
-    }
     pub fn get_recovery(_: &str) -> Result<Option<String>, String> {
         Ok(None)
-    }
-    pub fn set_pending_recovery(_: &str, _: &str) -> Result<(), String> {
-        Err("Secure recovery storage is only available on Windows.".into())
     }
     pub fn set_recovery(_: &str, _: &str) -> Result<(), String> {
         Err("Secure recovery storage is only available on Windows.".into())
     }
-    #[cfg(not(test))]
-    pub fn get_or_create_crypto_storage_key() -> Result<zeroize::Zeroizing<[u8; 32]>, String> {
-        Err("Encrypted MLS device storage currently requires Windows Credential Manager.".into())
-    }
-    pub fn delete_pending_recovery(_: &str) -> Result<(), String> {
-        Ok(())
-    }
     pub fn delete_recovery(_: &str) -> Result<(), String> {
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod shell_tests {
+    use super::*;
+
+    #[test]
+    fn credential_target_uses_muhabbet_names() {
+        let key = "ab".repeat(32);
+        let expect =
+            |text: String| -> Vec<u16> { text.encode_utf16().chain(std::iter::once(0)).collect() };
+        assert_eq!(
+            credential_target(&key, "Session").unwrap(),
+            expect(format!("Muhabbet.Session.{key}"))
+        );
+        assert_eq!(
+            credential_target(&key, "Recovery").unwrap(),
+            expect(format!("Muhabbet.Recovery.{key}"))
+        );
+        // GhostChat's entries are never addressed.
+        assert_ne!(
+            credential_target(&key, "Session").unwrap(),
+            expect(format!("GhostChat.Session.{key}"))
+        );
+        assert!(credential_target("short", "Session").is_err());
+        assert!(credential_target(&"zz".repeat(32), "Session").is_err());
+    }
+
+    #[test]
+    fn run_entry_repair_cases() {
+        let command = "\"C:\\Muhabbet\\muhabbet.exe\"";
+        // GhostChat only: carry the choice over, drop the old value.
+        assert_eq!(run_entry_repair(Some("old"), None, command), (true, true));
+        // Muhabbet already right, nothing from GhostChat.
+        assert_eq!(
+            run_entry_repair(None, Some(command), command),
+            (false, false)
+        );
+        // Muhabbet names another command (the app moved).
+        assert_eq!(
+            run_entry_repair(None, Some("other"), command),
+            (true, false)
+        );
+        // Both present.
+        assert_eq!(
+            run_entry_repair(Some("old"), Some(command), command),
+            (true, true)
+        );
+        // Neither: start at login is off.
+        assert_eq!(run_entry_repair(None, None, command), (false, false));
     }
 }
 

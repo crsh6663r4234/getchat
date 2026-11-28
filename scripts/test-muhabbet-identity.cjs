@@ -43,6 +43,28 @@ test('the stable release notes explain the fresh start in Turkish', () => {
   assert.match(text, /Before updating/);
 });
 
+test('desktop_commands_are_the_phase1_set', () => {
+  const text = read('crates/desktop/src/main.rs');
+  const match = text.match(/generate_handler!\[([\s\S]*?)\]/);
+  assert.ok(match, 'generate_handler! list found');
+  const commands = match[1].split(',').map(name => name.trim()).filter(Boolean).sort();
+  const expected = [
+    'api_base', 'credential_get', 'credential_set', 'credential_delete',
+    'credential_get_recovery', 'credential_set_recovery', 'credential_delete_recovery',
+    'get_start_at_login', 'set_start_at_login', 'check_for_update', 'install_update',
+    'show_desktop_notification',
+  ].sort();
+  assert.deepEqual(commands, expected);
+  assert.equal(config.plugins['deep-link'], undefined);
+  assert.equal(config.bundle.shortDescription, 'Arkadaşlarınla sohbet');
+  assert.equal(config.bundle.longDescription, 'Arkadaşlarınla mesajlaş, grup kur, dosya paylaş; sunucunu kendin de kurabilirsin.');
+  const cargo = read('crates/desktop/Cargo.toml');
+  assert.ok(!cargo.includes('deep-link'), 'no deep-link dependency or feature');
+  for (const gone of ['crypto', 'crypto_attachments', 'crypto_planner', 'identity_recovery', 'secure_vault']) {
+    assert.ok(!fs.existsSync(path.join(root, `crates/desktop/src/${gone}.rs`)), `${gone}.rs is deleted`);
+  }
+});
+
 let failed = 0;
 for (const { name, fn } of tests) {
   try { fn(); console.log(`ok - ${name}`); } catch (error) { failed++; console.error(`not ok - ${name}\n  ${error.message}`); }
