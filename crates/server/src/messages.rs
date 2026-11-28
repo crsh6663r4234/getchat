@@ -17,7 +17,7 @@ use crate::{
     ws::Conn,
 };
 use serde_json::{json, Value};
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 /// The longest message text, in characters.
 const MAX_TEXT: usize = 4000;
@@ -36,9 +36,6 @@ const AROUND_BEFORE: i64 = 30;
 const AROUND_AFTER: i64 = 20;
 /// Distinct reactions per message.
 const MAX_REACTIONS: i64 = 20;
-/// The send limit: this many messages per window per connection.
-const SEND_LIMIT: usize = 12;
-const SEND_WINDOW: Duration = Duration::from_secs(5);
 
 /// Posts a message of any kind (`text`, `system`, `pin`, `call`): inserts it,
 /// sets the conversation's `lastActivity`, moves the sender's read position
@@ -286,7 +283,8 @@ async fn history(state: &AppState, conn: &Conn, msg: &Value) -> Result<(), sqlx:
 
 /// Counts this send against the connection's allowance; false when it has
 /// used it up. Nothing is written before this passes.
-fn allow_send(conn: &Conn) -> bool {
+fn allow_send(state: &AppState, conn: &Conn) -> bool {
+    let limit = state.send_limit;
     let now = Instant::now();
     let mut sent = match conn.sent.lock() {
         Ok(guard) => guard,
@@ -294,11 +292,11 @@ fn allow_send(conn: &Conn) -> bool {
     };
     while sent
         .front()
-        .is_some_and(|at| now.duration_since(*at) >= SEND_WINDOW)
+        .is_some_and(|at| now.duration_since(*at) >= limit.window)
     {
         sent.pop_front();
     }
-    if sent.len() >= SEND_LIMIT {
+    if sent.len() >= limit.count {
         return false;
     }
     sent.push_back(now);
@@ -360,7 +358,7 @@ async fn may_post(state: &AppState, conn: &Conn, convo: &ConvoRow) -> Result<boo
 
 /// `send {convoId, text, attachments, replyTo}`.
 async fn send(state: &AppState, conn: &Conn, msg: &Value) -> Result<(), sqlx::Error> {
-    if !allow_send(conn) {
+    if !allow_send(state, conn) {
         error(state, conn, "Çok hızlı yazıyorsun, biraz bekle.");
         return Ok(());
     }
@@ -556,7 +554,7 @@ async fn pin(state: &AppState, conn: &Conn, msg: &Value) -> Result<(), sqlx::Err
     // Pinning posts a message, so it counts as sending: the same limit and
     // the same friendship rule, both before any write.
     if pinned {
-        if !allow_send(conn) {
+        if !allow_send(state, conn) {
             error(state, conn, "Çok hızlı yazıyorsun, biraz bekle.");
             return Ok(());
         }

@@ -167,9 +167,19 @@ async fn send_works_between_friends_and_reaches_both() {
     );
 }
 
+/// The default count (12) with a window no slow machine outlasts, so the
+/// tests do not depend on how fast they run; the default itself is checked by
+/// a unit test in `app_state`.
+fn long_window(state: &mut AppState) {
+    state.send_limit = crate::app_state::SendLimit {
+        window: Duration::from_secs(60),
+        ..Default::default()
+    };
+}
+
 #[tokio::test]
 async fn send_limit_12_per_5_seconds() {
-    let server = TestServer::start().await;
+    let server = TestServer::start_with(long_window).await;
     let (token, mut a, _id_a, _b, _id_b, convo) = dm_with_token(&server).await;
     for n in 0..12 {
         a.send(json!({ "type": "send", "convoId": convo, "text": format!("m{n}") }))
@@ -635,7 +645,7 @@ async fn group_of(a: &mut TestSocket, id_b: i64) -> i64 {
 
 #[tokio::test]
 async fn pin_counts_toward_the_send_limit() {
-    let server = TestServer::start().await;
+    let server = TestServer::start_with(long_window).await;
     let (mut a, id_a, _b, id_b, _convo) = dm(&server).await;
     let group = group_of(&mut a, id_b).await;
     let mut targets = Vec::new();

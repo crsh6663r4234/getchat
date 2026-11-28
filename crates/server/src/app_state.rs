@@ -18,6 +18,8 @@ pub struct AppState {
     pub(crate) require_redis: bool,
     /// The WebSocket timings of `/ws`.
     pub(crate) keepalive: Keepalive,
+    /// How fast one connection may send messages.
+    pub(crate) send_limit: SendLimit,
     /// The live WebSocket connections.
     pub(crate) hub: hub::Hub,
 }
@@ -39,6 +41,23 @@ impl Default for Keepalive {
             interval: Duration::from_secs(30),
             timeout: Duration::from_secs(90),
             auth: Duration::from_secs(8),
+        }
+    }
+}
+
+/// The send limit of a connection: `count` messages per `window`. Posting a
+/// pin counts as sending.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct SendLimit {
+    pub(crate) count: usize,
+    pub(crate) window: Duration,
+}
+
+impl Default for SendLimit {
+    fn default() -> Self {
+        Self {
+            count: 12,
+            window: Duration::from_secs(5),
         }
     }
 }
@@ -70,6 +89,7 @@ pub async fn build_state_with_attachment_dir(db: SqlitePool, attachment_dir: Pat
         distributed_limiter: ratelimit::RateLimiter::from_env(),
         require_redis: env::var("GHOSTCHAT_REQUIRE_REDIS").as_deref() == Ok("1"),
         keepalive: Keepalive::default(),
+        send_limit: SendLimit::default(),
         hub: hub::Hub::default(),
     }
 }
@@ -79,4 +99,16 @@ pub(crate) fn invite_code_from_env() -> Option<String> {
     env::var_os("GHOSTCHAT_INVITE_CODE")
         .map(|code| code.to_string_lossy().trim().to_owned())
         .filter(|code| !code.is_empty())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_default_send_limit_is_12_per_5_seconds() {
+        let limit = SendLimit::default();
+        assert_eq!(limit.count, 12);
+        assert_eq!(limit.window, Duration::from_secs(5));
+    }
 }
