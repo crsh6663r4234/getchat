@@ -89,6 +89,35 @@ test('the CSP allows upload images and media and no inline script', () => {
   assert.equal(directives['connect-src'], "'self' ipc: http://ipc.localhost http://127.0.0.1:* https: ws: wss:");
 });
 
+// The last z-index a rule whose selector list names exactly `selector` sets.
+function zIndex(css, selector) {
+  let z = null;
+  for (const m of css.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+    const selectors = m[1].split(',').map((s) => s.trim());
+    const v = /(?:^|;)\s*z-index\s*:\s*(-?\d+)/.exec(m[2]);
+    if (selectors.includes(selector) && v) z = Number(v[1]);
+  }
+  assert.notEqual(z, null, `${selector} sets a z-index`);
+  return z;
+}
+
+test('dialogs and menus stack above the splash and settings, toasts above dialogs', () => {
+  const css = read('styles.css');
+  const splash = zIndex(css, '.splash');
+  const settings = zIndex(css, '.settings');
+  const modal = zIndex(css, '.modal-back');
+  const pop = zIndex(css, '.popover');
+  // The server dialog opens from the splash's "Sunucuyu değiştir" (desktop).
+  assert.ok(modal > splash, `.modal-back (${modal}) above .splash (${splash})`);
+  assert.ok(modal > settings, `.modal-back (${modal}) above .settings (${settings})`);
+  assert.ok(pop > modal, `.popover (${pop}) above .modal-back (${modal})`);
+  assert.ok(zIndex(css, '.toasts') > pop, '.toasts above dialogs and menus');
+});
+
+test('main.js matches names with nameKey, never with a Turkish-locale lowercase', () => {
+  assert.doesNotMatch(read('main.js'), /toLocaleLowerCase/);
+});
+
 // ---------- text.js ----------
 test('plainText strips spoilers and markup', async () => {
   const { plainText } = await importCopy('text.js');
@@ -103,6 +132,15 @@ test('nameKey folds I, ı, i and İ as PROTOCOL says', async () => {
   assert.equal(nameKey('IREM'), 'irem');
   assert.equal(nameKey('ırem'), 'irem');
   assert.equal(nameKey('AYŞE'), 'ayşe');
+});
+
+test('nameKey-based matching finds IREM2 for irem (suggestions, pickers, Ctrl+K)', async () => {
+  const { nameKey } = await importCopy('text.js');
+  assert.ok(nameKey('IREM2').startsWith(nameKey('irem')));
+  assert.ok(nameKey('İrem').startsWith(nameKey('IR')));
+  assert.ok(nameKey('Ekip IREM2').includes(nameKey('irem2')));
+  // The Turkish locale would miss it: 'IREM2' → 'ırem2'.
+  assert.ok(!'IREM2'.toLocaleLowerCase('tr').startsWith('irem'));
 });
 
 test('mentionsName follows the PROTOCOL mention rule', async () => {

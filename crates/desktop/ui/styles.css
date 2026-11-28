@@ -607,6 +607,10 @@ select { color: var(--text); }
 .splash .link-btn { font-size: 14px; }
 .key-tip { position: fixed; left: 50%; top: 64px; transform: translateX(-50%); z-index: 90; display: flex; align-items: center; gap: 10px; max-width: calc(100% - 32px);
   background: var(--bg-3); border: 1px solid var(--line); border-left: 3px solid var(--accent); border-radius: 10px; padding: 10px 12px 10px 14px; box-shadow: 0 12px 36px rgba(0,0,0,.4); font-size: 14px; animation: cardIn .3s var(--ease); }
-/* Ayarlar (75) açıkken açılan onay pencereleri ve menüler onun üstünde kalsın. */
-.modal-back { z-index: 76; }
-.popover { z-index: 77; }
+/* Pencereler ve menüler hem Ayarlar'ın (75) hem açılış ekranının (100) üstünde
+   kalsın: sunucu penceresi açılış ekranındaki "Sunucuyu değiştir"den açılır.
+   Bildirim balonları ve ipuçları da pencerelerin üstünde görünsün. */
+.modal-back { z-index: 110; }
+.popover { z-index: 111; }
+.toasts { z-index: 120; }
+.tip { z-index: 121; }

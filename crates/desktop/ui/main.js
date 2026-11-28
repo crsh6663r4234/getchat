@@ -21,7 +21,7 @@ const S = {
   view: 'friends', convoId: null, friendTab: 'online',
   messages: new Map(), hasMore: new Map(), loadingOlder: false, detached: new Set(),
   typing: new Map(), pending: [], replyTo: null, editingId: null,
-  ws: null, retry: 0, retryTimer: 0, lastTypingSent: 0, keyTip: false,
+  ws: null, retry: 0, retryTimer: 0, after4001: false, lastTypingSent: 0, keyTip: false,
   newSepFor: new Map(), lastReadSent: new Map(),
   prefs: Object.assign({ sounds: true, notify: isTauri, sidePanel: true }, store.get(PREFS_KEY, {})),
 };
@@ -109,13 +109,14 @@ function connect() {
   const ws = new WebSocket(S.base.replace(/^http/i, 'ws') + '/ws');
   S.ws = ws;
   ws.onmessage = (e) => { let ev; try { ev = JSON.parse(e.data); } catch { return; } try { onEvent(ev); } catch (err) { console.error(err); } };
-  ws.onopen = () => { S.retry = 0; ws.send(JSON.stringify({ type: 'auth', token: S.token })); };
+  // S.retry sıfırlanması init'te: açılıp hemen kapanan bağlantılar da beklemeyi büyütsün.
+  ws.onopen = () => { ws.send(JSON.stringify({ type: 'auth', token: S.token })); };
   ws.onclose = (e) => {
     if (S.ws !== ws) return;
     S.ws = null;
     // 4001: sunucu belirteci tanımadı. startSession /api/me'ye sorar; oturumu
     // yalnızca 401'de kapatır, kayıtlı anahtar varsa onunla yeniden girer.
-    if (e.code === 4001) { boot(); return; }
+    if (e.code === 4001) { S.after4001 = true; boot(); return; }
     splash(true, S.retry ? 'Yeniden bağlanılıyor…' : 'Bağlantı koptu, yeniden bağlanılıyor…');
     const wait = backoff();
     S.retryTimer = setTimeout(() => { if (!S.ws && S.token) connect(); }, wait);
@@ -206,6 +207,7 @@ function onInit(ev) {
   S.friends = new Map(ev.friends.map((f) => [f.userId, f]));
   S.convos = new Map(ev.convos.map((c) => [c.id, c]));
   S.messages.clear(); S.hasMore.clear(); S.detached.clear(); S.lastReadSent.clear();
+  S.retry = 0; S.after4001 = false; // sunucu oturumu kabul etti
   $('#login').classList.add('hidden');
   $('#app').classList.remove('hidden');
   splash(false);
@@ -886,8 +888,8 @@ function updateMentionPop() {
   const m = /(^|\s)@([^\s@]{0,24})$/.exec(before);
   const c = current();
   if (!m || !c) return hideMentionPop();
-  const q = m[2].toLocaleLowerCase('tr');
-  const users = c.members.filter((id) => id !== S.me.id).map(user).filter((u) => u.name.toLocaleLowerCase('tr').startsWith(q)).slice(0, 8);
+  const q = nameKey(m[2]);
+  const users = c.members.filter((id) => id !== S.me.id).map(user).filter((u) => nameKey(u.name).startsWith(q)).slice(0, 8);
   if (!users.length) return hideMentionPop();
   mentionState = { start: before.length - m[2].length - 1, users, sel: Math.min(mentionState?.sel || 0, users.length - 1) };
   drawMentionPop();
@@ -918,8 +920,8 @@ function friendPicker({ title, subtitle, exclude = [], okLabel, onOk, withName }
   const name = withName ? h('input', { type: 'text', maxlength: 40, placeholder: 'Grup adı (isteğe bağlı)' }) : null;
   const draw = () => {
     fill(chips, [...sel].map((id) => h('span', { class: 'pchip', onclick: () => { sel.delete(id); draw(); } }, user(id).name, ' ✕')), search);
-    const f = search.value.trim().toLocaleLowerCase('tr');
-    const rows = friends.filter((u) => u.name.toLocaleLowerCase('tr').includes(f));
+    const f = nameKey(search.value.trim());
+    const rows = friends.filter((u) => nameKey(u.name).includes(f));
     fill(list, rows.length ? rows.map((u) => h('div', { class: 'pick-row' + (sel.has(u.id) ? ' sel' : ''), onclick: () => { if (sel.has(u.id)) sel.delete(u.id); else if (sel.size < 9) sel.add(u.id); else toast('Bir grupta en fazla 10 kişi olabilir.'); draw(); search.focus(); } },
       av(u, 32, { ring: 'var(--bg-2)' }), h('span', { class: 'grow' }, u.name), h('span', { class: 'checkbox' }, icon('check', 16))))
       : h('div', { class: 'empty-state', style: 'padding:20px' }, friends.length ? 'Bu isimde arkadaş yok.' : 'Önce arkadaş eklemen gerekiyor.'));
@@ -1040,11 +1042,11 @@ function quickSwitcher() {
   let closeFn;
   const go = (it) => { closeFn(); it.go(); };
   const draw = () => {
-    const f = input.value.trim().toLocaleLowerCase('tr');
+    const f = nameKey(input.value.trim());
     const convos = visibleConvos().map((c) => ({ label: convoTitle(c), node: convoAvatar(c, 24), hint: c.kind === 'group' ? 'Grup' : 'Özel mesaj', go: () => openConvo(c.id) }));
     const friends = [...S.friends.entries()].filter(([id, x]) => x.relation === 'friend' && ![...S.convos.values()].some((c) => c.kind === 'dm' && !c.hidden && c.members.includes(id)))
       .map(([id]) => ({ label: user(id).name, node: av(user(id), 24, { ring: 'var(--bg-2)' }), hint: 'Arkadaş', go: () => openDmWith(id) }));
-    items = [...convos, ...friends].filter((x) => x.label.toLocaleLowerCase('tr').includes(f)).slice(0, 12);
+    items = [...convos, ...friends].filter((x) => nameKey(x.label).includes(f)).slice(0, 12);
     sel = Math.min(sel, Math.max(0, items.length - 1));
     fill(list, items.length ? items.map((it, i) => h('div', { class: 'qs-row' + (i === sel ? ' sel' : ''), onclick: () => go(it), onmouseenter: () => { sel = i; draw(); } }, it.node, h('b', {}, it.label), h('small', {}, it.hint)))
       : h('div', { class: 'empty-state', style: 'padding:20px' }, 'Sonuç yok.'));
@@ -1138,7 +1140,7 @@ async function enterAccount(token, key) {
   S.token = token; if (key) S.recoveryKey = key;
   S.me = null; S.view = 'friends'; S.convoId = null;
   try { await sessions.saveToken(S.base, token); if (key) await sessions.saveKey(S.base, key); } catch (x) { toast(x.message); }
-  S.retry = 0;
+  S.retry = 0; S.after4001 = false;
   splash(true, 'Bağlanılıyor…');
   connect();
 }
@@ -1212,11 +1214,15 @@ async function boot() {
   if (r.screen === 'app') {
     S.token = r.token; S.recoveryKey = r.recoveryKey || '';
     if (r.message) toast(r.message);
-    S.retry = 0;
     splash(true, 'Bağlanılıyor…');
+    // /api/me belirteci kabul ettiği hâlde soket 4001 ile kapattıysa döngüye
+    // girmeyelim: init gelene kadar her denemede bekleme büyür.
+    if (S.after4001) { S.retryTimer = setTimeout(() => { if (run === bootRun) connect(); }, backoff()); return; }
+    S.retry = 0;
     connect();
     return;
   }
+  S.after4001 = false;
   if (r.screen === 'login') {
     S.recoveryKey = r.recoveryKey || '';
     S.retry = 0; S.me = null; S.view = 'friends'; S.convoId = null;
