@@ -1,5 +1,7 @@
 # GhostChat patch of libsqlite3-sys 0.30.1
 
+Note: the `sqlcipher-vault` feature mentioned below was removed in 6.0.0.
+
 Why: RUSTSEC-2026-0459 / CVE-2026-119375. SQLite before 3.54.0 can return
 stale page-cache memory when it opens a database together with a crafted
 `-wal` file. `libsqlite3-sys` fixed it in 0.39.0, but `sqlx` 0.8 (used by

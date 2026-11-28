@@ -14,7 +14,7 @@ Choose **Recover** and paste the recovery key saved during account creation. If 
 
 ## Friend search does not find someone
 
-Both people must use the same server. Search at least two characters of the username or ID. The directory is private and does not list all accounts.
+Both people must use the same server. Friend requests go by name; there is no user search in this version.
 
 ## A remote server will not connect
 
@@ -25,7 +25,7 @@ Both people must use the same server. Search at least two characters of the user
 
 ## I lost access to an account
 
-Only the recovery key can restore the account. Recovery rotates existing sessions. GhostChat cannot reset the key.
+Only the recovery key can restore the account. GhostChat cannot reset the key.
 
 ## The server can read my messages
 

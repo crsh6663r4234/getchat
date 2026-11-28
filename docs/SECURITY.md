@@ -13,7 +13,7 @@ There is no end-to-end encryption in Muhabbet. GhostChat's experimental MLS encr
 - The **session token** is 32 random bytes (64 hex characters). Only its SHA-256 is stored. The token never goes into a URL: the WebSocket client sends it in the first frame (`{"type":"auth","token":...}`, within 8 seconds), so proxy logs do not see it. HTTP requests send it in the `Authorization` header. Sessions do not expire by themselves; **Çıkış** (`POST /api/logout`) deletes the session.
 - The desktop keeps the session and the recovery key in Windows Credential Manager under `Muhabbet.Session.<server>` and `Muhabbet.Recovery.<server>`, one pair per server address. If both are lost, the account is lost.
 - GhostChat's stored credentials (`GhostChat.*` entries in Credential Manager) are left untouched: they are neither read nor deleted, so going back to a GhostChat build still works.
-- Limits against guessing and abuse: 10 sign-ups per hour and 10 failed key logins per 10 minutes per client address, 12 messages per 5 seconds per connection. Client addresses come from the TCP peer, or from `X-Forwarded-For` when the peer is a loopback or private address (see [DEPLOYMENT.md](DEPLOYMENT.md)). Without such a proxy setup the limits cannot tell users apart. The counters are per process unless Redis is configured.
+- Limits against guessing and abuse: 10 sign-ups per hour and 10 failed key logins per 10 minutes per client address, 12 messages per 5 seconds per connection. Client addresses come from the TCP peer, or from `X-Forwarded-For` when the peer is a loopback or private address (see [DEPLOYMENT.md](DEPLOYMENT.md)). Without such a proxy setup the limits cannot tell users apart. The sign-up and key-login limits are per process and reset when the server restarts. Redis, when configured, adds only a general request limit (200 per second overall, 600 per minute per session or client address) shared across processes; it does not make those two limits shared.
 - A server can require an invite code (`GHOSTCHAT_INVITE_CODE`); without one, anyone who reaches the server can create an account.
 
 ## Uploads
@@ -33,7 +33,7 @@ Desktop and server updates are signed with the updater key whose public half is 
 
 ## What happens to GhostChat data
 
-Nothing. The 6.0.0 server never opens, writes or deletes a GhostChat database (any file with a `conversations` table): it uses `muhabbet.sqlite` in the same folder. The `ghostchat-attachments` folder and GhostChat's Credential Manager entries are not touched either. Nothing is migrated.
+Nothing is changed. The 6.0.0 server opens a GhostChat database once, read-only, to recognise it (it looks for a `conversations` table), and never writes or deletes it; the read-only open does not change the file. It uses `muhabbet.sqlite` in the same folder. The `ghostchat-attachments` folder and GhostChat's Credential Manager entries are not touched either. Nothing is migrated.
 
 ## Dependency audit
 

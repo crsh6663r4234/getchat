@@ -26,7 +26,7 @@ Every command must exit 0. The one ignored server test is expected; do not un-ig
 
 - [ ] Install the previous release's MSI on a clean profile. Launch it, sign in, close it.
 - [ ] Install the new MSI over it. Confirm the app opens and shows the new version in Settings.
-- [ ] Settings → Updates → **Check now** on the previous version offers the new one, and it installs and restarts (on builds that support the passive installer).
+- [ ] Ayarlar → Güncellemeler → **Denetle** on the previous version offers the new one, and it installs and restarts (on builds that support the passive installer).
 - [ ] Uninstall from Windows Settings. Confirm the data folder is kept or removed as the installer says.
 
 ## 4. Chat (two PCs, or one PC with two accounts on the same server)
