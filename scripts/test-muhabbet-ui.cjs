@@ -1,0 +1,405 @@
+// The Muhabbet client in crates/desktop/ui: page rules (no inline script, CSP),
+// the id contract between main.js and index.html, and the pure helpers in
+// session.js and text.js (server choice, start-up flow, credential store,
+// the PROTOCOL name and mention rules). The helpers are ES modules; they are
+// imported through temp .mjs copies so this runs on plain Node without flags.
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const crypto = require('node:crypto');
+const assert = require('node:assert/strict');
+const { pathToFileURL } = require('node:url');
+
+const root = path.join(__dirname, '..');
+const ui = path.join(root, 'crates/desktop/ui');
+const read = (file) => fs.readFileSync(path.join(ui, file), 'utf8');
+
+const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'muhabbet-ui-'));
+process.on('exit', () => fs.rmSync(tempDir, { recursive: true, force: true }));
+const imported = new Map();
+function importCopy(file) {
+  if (!imported.has(file)) {
+    const target = path.join(tempDir, file.replace(/\.js$/, '.mjs'));
+    fs.copyFileSync(path.join(ui, file), target);
+    imported.set(file, import(pathToFileURL(target).href));
+  }
+  return imported.get(file);
+}
+
+const tests = [];
+const test = (name, fn) => tests.push({ name, fn });
+
+// ---------- Page rules ----------
+test('index.html has no inline script, no on…= attribute and only local src/href', () => {
+  const html = read('index.html');
+  assert.match(html, /<html lang="tr">/);
+  for (const m of html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)) {
+    assert.match(m[1], /\bsrc=/, 'every script has a src');
+    assert.equal(m[2].trim(), '', 'no inline script body');
+  }
+  assert.doesNotMatch(html, /\son[a-z]+\s*=/i, 'no inline event attribute');
+  const refs = [...html.matchAll(/\s(?:src|href)="([^"]*)"/gi)].map((m) => m[1]);
+  assert.ok(refs.length >= 2, 'stylesheet and script are referenced');
+  for (const ref of refs) {
+    assert.doesNotMatch(ref, /^(?:[a-z][a-z\d+.-]*:|\/\/)/i, `local reference: ${ref}`);
+    assert.ok(fs.existsSync(path.join(ui, ref)), `referenced file exists: ${ref}`);
+  }
+});
+
+test('every $(\'#…\') id in main.js exists in index.html or is created by main.js', () => {
+  const html = read('index.html');
+  const main = read('main.js');
+  const known = new Set([...html.matchAll(/\sid="([^"]+)"/g)].map((m) => m[1]));
+  for (const m of main.matchAll(/\bid:\s*'([\w-]+)'/g)) known.add(m[1]);
+  const used = new Set([...main.matchAll(/\$\(\s*['"`]#([\w-]+)/g)].map((m) => m[1]));
+  assert.ok(used.size > 20, 'main.js looks up ids');
+  const missing = [...used].filter((id) => !known.has(id));
+  assert.deepEqual(missing, [], 'ids looked up but never defined');
+});
+
+test('no call code is shipped or imported in phase 1', () => {
+  assert.ok(!fs.existsSync(path.join(ui, 'call.js')), 'no call.js');
+  const main = read('main.js');
+  assert.doesNotMatch(main, /from '\.\/call\.js'/);
+  assert.doesNotMatch(main, /CallManager|RTCPeerConnection|getUserMedia/);
+  const html = read('index.html');
+  for (const id of ['call-stage', 'voice-bar', 'ring-root', 'btn-mute', 'btn-deafen']) assert.ok(!html.includes(`id="${id}"`), `no #${id}`);
+});
+
+test('every ui module imports only local modules; text.js and session.js import nothing', () => {
+  for (const file of fs.readdirSync(ui).filter((f) => f.endsWith('.js'))) {
+    const src = read(file);
+    for (const m of src.matchAll(/^\s*import\s[^'"]*['"]([^'"]+)['"]/gm)) {
+      assert.match(m[1], /^\.\/[\w-]+\.js$/, `${file} imports ${m[1]}`);
+      assert.ok(fs.existsSync(path.join(ui, m[1])), `${file}: ${m[1]} exists`);
+    }
+  }
+  for (const file of ['text.js', 'session.js']) assert.doesNotMatch(read(file), /^\s*import\b/m, `${file} imports nothing`);
+});
+
+test('the CSP allows upload images and media and no inline script', () => {
+  const config = JSON.parse(fs.readFileSync(path.join(root, 'crates/desktop/tauri.conf.json'), 'utf8'));
+  const csp = config.app.security.csp;
+  const directives = Object.fromEntries(csp.split(';').map((d) => d.trim()).filter(Boolean).map((d) => { const [k, ...v] = d.split(/\s+/); return [k, v.join(' ')]; }));
+  assert.equal(directives['img-src'], "'self' asset: http://asset.localhost data: blob: https: http://127.0.0.1:*");
+  assert.equal(directives['media-src'], "'self' asset: http://asset.localhost blob: https: http://127.0.0.1:*");
+  assert.ok(directives['script-src'], 'script-src is set');
+  assert.doesNotMatch(directives['script-src'], /'unsafe-inline'/);
+  assert.equal(directives['default-src'], "'self' asset: http://asset.localhost");
+  assert.equal(directives['connect-src'], "'self' ipc: http://ipc.localhost http://127.0.0.1:* https: ws: wss:");
+});
+
+// ---------- text.js ----------
+test('plainText strips spoilers and markup', async () => {
+  const { plainText } = await importCopy('text.js');
+  assert.equal(plainText('a ||gizli|| **b**'), 'a ▮▮▮ b');
+  assert.equal(plainText('`kod`  ve\n~~çizik~~'), 'kod ve çizik');
+  assert.equal(plainText(null), '');
+});
+
+test('nameKey folds I, ı, i and İ as PROTOCOL says', async () => {
+  const { nameKey } = await importCopy('text.js');
+  assert.equal(nameKey('İrem'), 'irem');
+  assert.equal(nameKey('IREM'), 'irem');
+  assert.equal(nameKey('ırem'), 'irem');
+  assert.equal(nameKey('AYŞE'), 'ayşe');
+});
+
+test('mentionsName follows the PROTOCOL mention rule', async () => {
+  const { mentionsName } = await importCopy('text.js');
+  assert.equal(mentionsName('@İrem selam', 'irem'), true);
+  assert.equal(mentionsName('@ayşe, bak', 'Ayşe'), true);
+  assert.equal(mentionsName('@ayşe2', 'ayşe'), false);
+  assert.equal(mentionsName('mail@ayşe.com', 'ayşe'), false);
+  assert.equal(mentionsName('selam @IREM', 'İrem'), true);
+  assert.equal(mentionsName('selam\n@ayşe', 'ayşe'), true);
+  assert.equal(mentionsName('@ayşenur', 'ayşe'), false);
+  assert.equal(mentionsName('@ayşe2 ve @ayşe!', 'ayşe'), true);
+  assert.equal(mentionsName('@ayşe', ''), false);
+  assert.equal(mentionsName('ayşe', 'ayşe'), false);
+});
+
+// ---------- session.js ----------
+test('session constants keep GhostChat\'s server settings', async () => {
+  const s = await importCopy('session.js');
+  assert.equal(s.DEFAULT_SERVER, 'https://ghost-cassper.duckdns.org');
+  assert.equal(s.LEGACY_SERVER, 'https://185.158.151.179');
+  assert.equal(s.LOCAL_SENTINEL, '__ghostchat_local__');
+  assert.equal(s.SERVER_KEY, 'ghostchat.server');
+});
+
+test('normBase trims, drops trailing slashes and adds a scheme', async () => {
+  const { normBase } = await importCopy('session.js');
+  assert.equal(normBase(' https://a.example/// '), 'https://a.example');
+  assert.equal(normBase('a.example:8080'), 'http://a.example:8080');
+  assert.equal(normBase(''), '');
+  assert.equal(normBase(null), '');
+});
+
+test('chooseServer applies GhostChat\'s rules', async () => {
+  const { chooseServer, DEFAULT_SERVER, LOCAL_SENTINEL } = await importCopy('session.js');
+  const local = 'http://127.0.0.1:41234';
+  assert.equal(chooseServer(LOCAL_SENTINEL, local), local);
+  assert.equal(chooseServer(null, local), DEFAULT_SERVER);
+  assert.equal(chooseServer('', local), DEFAULT_SERVER);
+  assert.equal(chooseServer('http://127.0.0.1:38241', local), DEFAULT_SERVER);
+  assert.equal(chooseServer('http://localhost:3000', local), DEFAULT_SERVER);
+  assert.equal(chooseServer('http://[::1]:3000', local), DEFAULT_SERVER);
+  assert.equal(chooseServer('http://127.4.5.6', local), DEFAULT_SERVER);
+  assert.equal(chooseServer('https://185.158.151.179/', local), DEFAULT_SERVER);
+  assert.equal(chooseServer('https://185.158.151.179', local), DEFAULT_SERVER);
+  assert.equal(chooseServer('https://x.trycloudflare.com/', local), 'https://x.trycloudflare.com');
+  assert.equal(chooseServer('not a url', local), DEFAULT_SERVER);
+});
+
+test('serverKey is the SHA-256 hex of the normalized base', async () => {
+  const { serverKey } = await importCopy('session.js');
+  const expected = crypto.createHash('sha256').update('https://a.example').digest('hex');
+  assert.equal(await serverKey('https://a.example'), expected);
+  assert.equal(await serverKey('https://a.example/'), expected);
+  assert.match(await serverKey('http://127.0.0.1:1'), /^[0-9a-f]{64}$/);
+});
+
+function fakeStorage() {
+  const data = new Map();
+  return { data, getItem: (k) => (data.has(k) ? data.get(k) : null), setItem: (k, v) => data.set(k, String(v)), removeItem: (k) => data.delete(k) };
+}
+
+test('the browser session store round-trips through storage', async () => {
+  const { createSessionStore } = await importCopy('session.js');
+  const storage = fakeStorage();
+  const store = createSessionStore({ storage });
+  const base = 'https://a.example';
+  assert.deepEqual(await store.load(base), { token: '', recoveryKey: '' });
+  await store.saveToken(base, 'tok');
+  await store.saveKey(base, 'MUH1-1-abc');
+  assert.deepEqual(await store.load(base), { token: 'tok', recoveryKey: 'MUH1-1-abc' });
+  assert.ok(storage.data.has('muhabbet.session.' + base));
+  assert.deepEqual(await store.load('https://b.example'), { token: '', recoveryKey: '' }, 'per server');
+  await store.clearToken(base);
+  assert.deepEqual(await store.load(base), { token: '', recoveryKey: 'MUH1-1-abc' });
+  await store.clearKey(base);
+  assert.deepEqual(await store.load(base), { token: '', recoveryKey: '' });
+  storage.setItem('muhabbet.session.' + base, '{not json');
+  assert.deepEqual(await store.load(base), { token: '', recoveryKey: '' }, 'broken storage reads as empty');
+});
+
+test('the Tauri session store uses the credential commands with {serverKey}', async () => {
+  const { createSessionStore, serverKey } = await importCopy('session.js');
+  const calls = [];
+  const vault = new Map();
+  const invoke = async (cmd, args) => {
+    calls.push([cmd, args]);
+    const kind = cmd.endsWith('_recovery') ? 'R' : 'S';
+    if (cmd.startsWith('credential_get')) return vault.get(kind + args.serverKey) ?? null;
+    if (cmd.startsWith('credential_set')) { vault.set(kind + args.serverKey, args.token); return null; }
+    if (cmd.startsWith('credential_delete')) { vault.delete(kind + args.serverKey); return null; }
+    throw new Error('unknown command ' + cmd);
+  };
+  const storage = fakeStorage();
+  const store = createSessionStore({ invoke, storage });
+  const base = 'https://a.example/';
+  const key = await serverKey(base);
+  assert.match(key, /^[0-9a-f]{64}$/);
+  await store.saveToken(base, 'tok');
+  await store.saveKey(base, 'MUH1-1-abc');
+  assert.deepEqual(calls.slice(0, 2), [['credential_set', { serverKey: key, token: 'tok' }], ['credential_set_recovery', { serverKey: key, token: 'MUH1-1-abc' }]]);
+  assert.deepEqual(await store.load(base), { token: 'tok', recoveryKey: 'MUH1-1-abc' });
+  assert.deepEqual(calls.slice(2).map((c) => c[0]).sort(), ['credential_get', 'credential_get_recovery']);
+  await store.clearToken(base);
+  await store.clearKey(base);
+  assert.deepEqual(calls.slice(4), [['credential_delete', { serverKey: key }], ['credential_delete_recovery', { serverKey: key }]]);
+  assert.equal(storage.data.size, 0, 'nothing in localStorage on the Tauri path');
+});
+
+test('the Tauri session store reports credential errors in Turkish', async () => {
+  const { createSessionStore } = await importCopy('session.js');
+  const invoke = async () => { throw 'Windows could not store the credential in Credential Manager.'; };
+  const store = createSessionStore({ invoke });
+  await assert.rejects(store.saveToken('https://a.example', 't'), { message: 'Hesap bilgisi kaydedilemedi.' });
+  await assert.rejects(store.saveKey('https://a.example', 'k'), { message: 'Hesap bilgisi kaydedilemedi.' });
+  await assert.rejects(store.load('https://a.example'), { message: 'Kayıtlı hesap bilgisi okunamadı.' });
+  await assert.rejects(store.clearToken('https://a.example'), { message: 'Hesap bilgisi silinemedi.' });
+});
+
+// A scripted fake of main.js's api(): answers by path, records every call.
+function fakeApi(routes) {
+  const calls = [];
+  const api = async (p, opts = {}) => {
+    calls.push([p, opts]);
+    const r = routes[p];
+    if (!r) throw new Error('unexpected request ' + p);
+    if (r === 'network') throw new TypeError('Failed to fetch');
+    if (r.status) throw Object.assign(new Error(r.error || 'hata'), { status: r.status });
+    return typeof r === 'function' ? r(opts) : r;
+  };
+  return { api, calls };
+}
+function fakeStore(initial = {}) {
+  const s = { token: '', recoveryKey: '', ...initial };
+  const log = [];
+  return {
+    log, s,
+    load: async (base) => { log.push(['load', base]); return { token: s.token, recoveryKey: s.recoveryKey }; },
+    saveToken: async (base, t) => { log.push(['saveToken', base, t]); s.token = t; },
+    saveKey: async (base, k) => { log.push(['saveKey', base, k]); s.recoveryKey = k; },
+    clearToken: async (base) => { log.push(['clearToken', base]); s.token = ''; },
+    clearKey: async (base) => { log.push(['clearKey', base]); s.recoveryKey = ''; },
+  };
+}
+const INFO = { name: 'Muhabbet', version: '6.0.0', inviteRequired: false, iceServers: [] };
+const ME = { id: 7, name: 'ayşe' };
+const base = 'https://a.example';
+
+test('startSession: a 5.x server (404 on /api/info) is oldServer', async () => {
+  const { startSession } = await importCopy('session.js');
+  const { api } = fakeApi({ '/api/info': { status: 404 } });
+  const store = fakeStore({ token: 't' });
+  const r = await startSession({ api, store, base });
+  assert.equal(r.screen, 'oldServer');
+  assert.equal(store.s.token, 't', 'token kept');
+});
+
+test('startSession: an unreachable server is offline', async () => {
+  const { startSession } = await importCopy('session.js');
+  for (const info of ['network', { status: 502 }, { status: 503 }]) {
+    const { api } = fakeApi({ '/api/info': info });
+    const store = fakeStore({ token: 't', recoveryKey: 'k' });
+    const r = await startSession({ api, store, base });
+    assert.equal(r.screen, 'offline');
+    assert.deepEqual(store.s, { token: 't', recoveryKey: 'k' });
+  }
+});
+
+test('startSession: a valid saved token opens the app', async () => {
+  const { startSession } = await importCopy('session.js');
+  const { api, calls } = fakeApi({ '/api/info': INFO, '/api/me': { user: ME } });
+  const store = fakeStore({ token: 't', recoveryKey: 'k' });
+  const r = await startSession({ api, store, base });
+  assert.equal(r.screen, 'app');
+  assert.equal(r.token, 't');
+  assert.deepEqual(r.user, ME);
+  assert.deepEqual(r.info, INFO);
+  assert.equal(calls[1][1].token, 't', '/api/me sends the token');
+  assert.ok(!calls.some((c) => c[0] === '/api/recover'));
+});
+
+test('startSession: a network error on /api/me is offline and keeps the token', async () => {
+  const { startSession } = await importCopy('session.js');
+  const { api } = fakeApi({ '/api/info': INFO, '/api/me': 'network' });
+  const store = fakeStore({ token: 't' });
+  const r = await startSession({ api, store, base });
+  assert.equal(r.screen, 'offline');
+  assert.equal(store.s.token, 't');
+  assert.ok(!store.log.some((x) => x[0] === 'clearToken'));
+});
+
+test('startSession: a 401 on /api/me clears the token and goes on to the key', async () => {
+  const { startSession } = await importCopy('session.js');
+  const { api, calls } = fakeApi({ '/api/info': INFO, '/api/me': { status: 401 }, '/api/recover': { token: 'new', user: ME } });
+  const store = fakeStore({ token: 'old', recoveryKey: 'MUH1-7-x' });
+  const r = await startSession({ api, store, base });
+  assert.equal(r.screen, 'app');
+  assert.equal(r.token, 'new');
+  assert.deepEqual(r.user, ME);
+  const recover = calls.find((c) => c[0] === '/api/recover');
+  assert.equal(recover[1].method, 'POST');
+  assert.deepEqual(recover[1].body, { key: 'MUH1-7-x' });
+  assert.deepEqual(store.log.filter((x) => x[0] !== 'load'), [['clearToken', base], ['saveToken', base, 'new']]);
+});
+
+test('startSession: a 401 on /api/me with no key is login', async () => {
+  const { startSession } = await importCopy('session.js');
+  const { api } = fakeApi({ '/api/info': { ...INFO, inviteRequired: true }, '/api/me': { status: 401 } });
+  const store = fakeStore({ token: 'old' });
+  const r = await startSession({ api, store, base });
+  assert.equal(r.screen, 'login');
+  assert.equal(r.info.inviteRequired, true);
+  assert.equal(store.s.token, '');
+});
+
+test('startSession: a saved key logs in and saves the token', async () => {
+  const { startSession } = await importCopy('session.js');
+  const { api } = fakeApi({ '/api/info': INFO, '/api/recover': { token: 'new', user: ME } });
+  const store = fakeStore({ recoveryKey: 'MUH1-7-x' });
+  const r = await startSession({ api, store, base });
+  assert.equal(r.screen, 'app');
+  assert.equal(store.s.token, 'new');
+  assert.equal(r.recoveryKey, 'MUH1-7-x');
+});
+
+test('startSession: a refused key (401) is cleared and shows login', async () => {
+  const { startSession } = await importCopy('session.js');
+  const { api } = fakeApi({ '/api/info': INFO, '/api/recover': { status: 401, error: 'Anahtar geçersiz.' } });
+  const store = fakeStore({ recoveryKey: 'MUH1-7-x' });
+  const r = await startSession({ api, store, base });
+  assert.equal(r.screen, 'login');
+  assert.equal(store.s.recoveryKey, '');
+  assert.equal(r.recoveryKey, '');
+});
+
+test('startSession: a 429 or a network error on the key shows login with the message and keeps the key', async () => {
+  const { startSession } = await importCopy('session.js');
+  const cases = [[{ status: 429, error: 'Çok fazla deneme. Biraz sonra tekrar dene.' }, 'Çok fazla deneme. Biraz sonra tekrar dene.'], ['network', 'Sunucuya ulaşılamadı. Biraz sonra tekrar dene.']];
+  for (const [answer, message] of cases) {
+    const { api } = fakeApi({ '/api/info': INFO, '/api/recover': answer });
+    const store = fakeStore({ recoveryKey: 'MUH1-7-x' });
+    const r = await startSession({ api, store, base });
+    assert.equal(r.screen, 'login');
+    assert.equal(r.message, message);
+    assert.equal(store.s.recoveryKey, 'MUH1-7-x');
+    assert.equal(r.recoveryKey, 'MUH1-7-x', 'login offers the saved account');
+    assert.ok(!store.log.some((x) => x[0] === 'clearKey'));
+  }
+});
+
+test('startSession: nothing saved is login', async () => {
+  const { startSession } = await importCopy('session.js');
+  const { api, calls } = fakeApi({ '/api/info': INFO });
+  const r = await startSession({ api, store: fakeStore(), base });
+  assert.equal(r.screen, 'login');
+  assert.equal(r.message, undefined);
+  assert.equal(calls.length, 1);
+});
+
+test('startSession: an unreadable credential store is login with a Turkish message', async () => {
+  const { startSession } = await importCopy('session.js');
+  const { api } = fakeApi({ '/api/info': INFO });
+  const store = { ...fakeStore(), load: async () => { throw new Error('Kayıtlı hesap bilgisi okunamadı.'); } };
+  const r = await startSession({ api, store, base });
+  assert.equal(r.screen, 'login');
+  assert.equal(r.message, 'Kayıtlı hesap bilgisi okunamadı.');
+});
+
+test('startSession: a token that cannot be saved still opens the app, with a message', async () => {
+  const { startSession } = await importCopy('session.js');
+  const { api } = fakeApi({ '/api/info': INFO, '/api/recover': { token: 'new', user: ME } });
+  const store = { ...fakeStore({ recoveryKey: 'k' }), saveToken: async () => { throw new Error('Hesap bilgisi kaydedilemedi.'); } };
+  const r = await startSession({ api, store, base });
+  assert.equal(r.screen, 'app');
+  assert.equal(r.token, 'new');
+  assert.equal(r.message, 'Hesap bilgisi kaydedilemedi.');
+});
+
+test('mergeUsers adds and replaces by id', async () => {
+  const { mergeUsers } = await importCopy('session.js');
+  const map = new Map([[1, { id: 1, name: 'a', status: 'online' }], [2, { id: 2, name: 'b' }]]);
+  const out = mergeUsers(map, [{ id: 1, name: 'a', status: 'offline' }, { id: 3, name: 'c' }]);
+  assert.equal(out, map);
+  assert.deepEqual([...map.keys()].sort(), [1, 2, 3]);
+  assert.equal(map.get(1).status, 'offline');
+  assert.equal(map.get(2).name, 'b');
+  mergeUsers(map, undefined);
+  mergeUsers(map, [null]);
+  assert.equal(map.size, 3);
+});
+
+(async () => {
+  let failed = 0;
+  for (const t of tests) {
+    try { await t.fn(); console.log('ok   ' + t.name); }
+    catch (err) { failed++; console.error('FAIL ' + t.name + '\n     ' + (err && err.message)); }
+  }
+  console.log(`${tests.length - failed}/${tests.length} passed`);
+  if (failed) process.exit(1);
+})();

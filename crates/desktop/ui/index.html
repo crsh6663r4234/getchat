@@ -1,429 +1,120 @@
 <!doctype html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="theme-color" content="#111318">
-  <title>GhostChat</title>
-  <link rel="stylesheet" href="tokens.css">
-  <link rel="stylesheet" href="app.css">
-  <link rel="stylesheet" href="senate.css">
-  <link rel="stylesheet" href="wayfinding.css">
-  <link rel="stylesheet" href="theme-plain.css">
-</head>
-<body data-theme="signage">
-  <div id="toast" class="toast" role="status" aria-live="polite"></div>
-  <section id="startupUpdateGate" class="startup-update-gate" role="status" aria-live="polite">
-    <div class="startup-update-card">
-      <div class="brand-mark large">G</div>
-      <div class="update-orbit" aria-hidden="true"><span></span></div>
-      <h1 id="startupUpdateTitle" data-en="Checking for updates" data-tr="Güncellemeler kontrol ediliyor">Checking for updates</h1>
-      <p id="startupUpdateStatus" class="muted" data-en="Getting the latest version ready…" data-tr="En yeni sürüm hazırlanıyor…">Getting the latest version ready…</p>
-      <div class="startup-update-progress"><span id="startupUpdateProgress"></span></div>
-      <button id="retryStartupUpdate" class="button primary hidden" type="button" data-en="Try again" data-tr="Yeniden dene">Try again</button>
+<html lang="tr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Muhabbet</title>
+    <link rel="stylesheet" href="styles.css" />
+    <script type="module" src="main.js"></script>
+  </head>
+  <body>
+    <!-- Açılış ekranı -->
+    <div id="splash" class="splash">
+      <div class="splash-mark"><span>M</span></div>
+      <p id="splash-text">Bağlanılıyor…</p>
+      <button id="splash-server" class="link-btn hidden" type="button">Sunucuyu değiştir</button>
     </div>
-  </section>
 
-  <main id="authView" class="auth-view hidden">
-    <section class="auth-card">
-      <div class="brand-mark large">G</div>
-      <label class="auth-language"><span data-en="Language" data-tr="Dil">Language</span><select id="authLanguageSelect"><option value="en">English</option><option value="tr">Türkçe</option></select></label>
-      <h1 data-en="Private by design" data-tr="Gizlilik öncelikli">Private by design</h1>
-      <p class="muted intro" data-en="Make an account without an email or phone number. Keep your recovery key somewhere safe." data-tr="E-posta veya telefon olmadan hesap oluştur. Kurtarma anahtarını güvenli bir yerde sakla.">Make an account without an email or phone number. Keep your recovery key somewhere safe.</p>
-      <div class="auth-tabs" role="tablist" aria-label="Account options" data-en-label="Account options" data-tr-label="Hesap seçenekleri">
-        <button id="createAccountTab" class="auth-tab active" type="button" role="tab" aria-selected="true" aria-controls="createForm" tabindex="0" data-auth-tab="create" data-en="Create account" data-tr="Hesap oluştur">Create account</button>
-        <button id="recoverAccountTab" class="auth-tab" type="button" role="tab" aria-selected="false" aria-controls="recoverForm" tabindex="-1" data-auth-tab="recover" data-en="Recover" data-tr="Hesabı kurtar">Recover</button>
+    <!-- Giriş / Kayıt -->
+    <section id="login" class="login hidden">
+      <div class="login-card">
+        <div class="brand">
+          <div class="brand-mark">M</div>
+          <div>
+            <h1 id="auth-title">Muhabbet'e hoş geldin!</h1>
+            <p id="auth-sub">Adını yaz, hemen başla.</p>
+          </div>
+        </div>
+        <form id="auth-form" autocomplete="off">
+          <div id="saved-account" class="saved-account hidden">
+            <button id="auth-saved" class="btn ok wide" type="button">Kayıtlı hesabınla gir</button>
+            <button id="auth-forget" class="link-btn" type="button">Bu bilgisayardan unut</button>
+          </div>
+          <div id="register-fields" class="auth-fields">
+            <label><span>Adın</span><input id="auth-name" type="text" maxlength="24" autocomplete="nickname" spellcheck="false" /></label>
+            <label id="invite-field" class="hidden"><span>Davet kodu</span><input id="auth-invite" type="text" placeholder="Sunucuyu kuran kişiden al" /></label>
+            <div class="field"><span>Rengin</span><div id="auth-colors" class="swatches"></div></div>
+          </div>
+          <div id="key-fields" class="auth-fields hidden">
+            <label><span>Anahtarın</span><input id="auth-key" type="text" placeholder="MUH1-…" autocomplete="off" spellcheck="false" /></label>
+          </div>
+          <p id="auth-error" class="form-error" role="alert"></p>
+          <button id="auth-submit" class="btn primary wide" type="submit">Başla</button>
+          <p class="auth-switch"><button id="auth-switch" type="button" class="link-btn">Hesabım var</button></p>
+        </form>
+        <p id="auth-server-line" class="auth-server hidden"><span id="auth-server-host"></span> · <button id="auth-server-change" type="button" class="link-btn">Değiştir</button></p>
       </div>
-      <form id="createForm" class="auth-form" role="tabpanel" aria-labelledby="createAccountTab" tabindex="0" aria-hidden="false">
-        <label><span data-en="Name" data-tr="Ad">Name</span><input name="display_name" maxlength="32" required placeholder="What should people call you?" data-en-placeholder="What should people call you?" data-tr-placeholder="Sana nasıl hitap edilsin?"></label>
-        <label class="avatar-upload-row" for="signupAvatar"><span id="signupAvatarPreview" class="mini-avatar avatar-preview">G</span><span class="avatar-upload-copy"><strong data-en="Profile picture" data-tr="Profil fotoğrafı">Profile picture</strong><small data-en="Optional · choose a photo" data-tr="İsteğe bağlı · fotoğraf seç">Optional · choose a photo</small></span><span class="button secondary avatar-choose" data-en="Choose" data-tr="Seç">Choose</span><input id="signupAvatar" class="visually-hidden" type="file" accept="image/*"></label>
-        <button class="button primary wide" type="submit"><span data-en="Create account" data-tr="Hesap oluştur">Create account</span></button>
-        <p class="fine-print" data-en="No email, phone number, or password. Your unique tag is generated automatically." data-tr="E-posta, telefon veya parola gerekmez. Sana özel etiket otomatik oluşturulur.">No email, phone number, or password. Your unique tag is generated automatically.</p>
-      </form>
-      <form id="recoverForm" class="auth-form hidden" role="tabpanel" aria-labelledby="recoverAccountTab" tabindex="0" aria-hidden="true" hidden>
-        <label><span data-en="Recovery key" data-tr="Kurtarma anahtarı">Recovery key</span><textarea id="recoveryKeyInput" name="recovery_token" rows="3" spellcheck="false" required placeholder="Paste your saved recovery key" data-en-placeholder="Paste your saved recovery key" data-tr-placeholder="Kaydettiğin kurtarma anahtarını yapıştır"></textarea></label>
-        <button id="recoverSubmit" class="button primary wide" type="submit" disabled data-en="Recover account" data-tr="Hesabı kurtar">Recover account</button>
-        <p class="fine-print" data-en="Your recovery key is the only way to regain access if you lose this device." data-tr="Bu cihazı kaybedersen hesabına erişmenin tek yolu kurtarma anahtarındır.">Your recovery key is the only way to regain access if you lose this device.</p>
-      </form>
-      <div class="server-note"><span id="serverModeLabel">Server</span> <span id="serverLabel" data-en="starting…" data-tr="başlatılıyor…">starting…</span><button id="serverSettings" class="text-button" type="button" data-en="Change server" data-tr="Sunucuyu değiştir">Change server</button></div>
     </section>
-    <p class="privacy-note" data-en="GhostChat servers can access message content. Messages are not end-to-end encrypted." data-tr="GhostChat sunucuları mesaj içeriğine erişebilir. Mesajlar uçtan uca şifrelenmez.">GhostChat servers can access message content. Messages are not end-to-end encrypted.</p>
-  </main>
 
-  <section id="recoveryView" class="recovery-view hidden">
-    <div class="recovery-card">
-      <div class="brand-mark">!</div>
-      <h1 data-en="Save your recovery key" data-tr="Kurtarma anahtarını kaydet">Save your recovery key</h1>
-      <p class="muted" data-en="GhostChat cannot reset this key. If you lose it and your session, you may permanently lose this account." data-tr="GhostChat bu anahtarı yenileyemez. Anahtarı ve oturumunu kaybedersen hesabını kalıcı olarak kaybedebilirsin.">GhostChat cannot reset this key. If you lose it and your session, you may permanently lose this account.</p>
-      <div class="key-box"><code id="recoveryValue"></code></div>
-      <div class="button-row">
-        <button id="copyRecovery" class="button secondary" data-en="Copy key" data-tr="Anahtarı kopyala">Copy key</button>
-        <button id="downloadRecovery" class="button secondary" data-en="Save backup" data-tr="Yedek kaydet">Save backup</button>
-      </div>
-      <label class="check-row"><input id="recoveryConfirm" type="checkbox"> <span data-en="I saved this key somewhere I can find it." data-tr="Bu anahtarı bulabileceğim güvenli bir yere kaydettim.">I saved this key somewhere I can find it.</span></label>
-      <button id="continueAfterRecovery" class="button primary wide" disabled><span data-en="Continue to GhostChat" data-tr="GhostChat'e devam et">Continue to GhostChat</span></button>
-    </div>
-  </section>
-
-  <div id="appView" class="app-shell hidden">
-    <video id="themeMotion" class="theme-motion hidden" muted loop playsinline aria-hidden="true"></video>
-    <nav class="rail" aria-label="Main navigation" data-en-label="Main navigation" data-tr-label="Ana gezinme">
-      <span id="railActiveIndicator" class="rail-active-indicator" aria-hidden="true"></span>
-      <button class="brand-mark rail-brand" title="GhostChat" aria-label="GhostChat">G</button>
-      <div class="rail-divider"></div>
-      <button class="rail-button active" data-page="messages" title="Messages" aria-label="Messages" data-en-title="Messages" data-tr-title="Mesajlar" aria-current="page"><span class="icon" aria-hidden="true"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 5h16v11H9l-5 4V5Z"/></svg></span><span class="rail-label" data-en="Messages" data-tr="Mesajlar">Messages</span></button>
-      <button id="friendsNavButton" class="rail-button" data-page="friends" title="Friends" aria-label="Friends" data-en-title="Friends" data-tr-title="Arkadaşlar"><span class="icon" aria-hidden="true"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M15.5 4.6a3.5 3.5 0 0 1 0 6.8M17.5 14.2a6.5 6.5 0 0 1 4 5.8"/></svg></span><span class="rail-label" data-en="Friends" data-tr="Arkadaşlar">Friends</span><span id="friendRequestBadge" class="rail-badge hidden"></span></button>
-      <button class="rail-button" data-page="search" title="Find people" aria-label="Find people" data-en-title="Find people" data-tr-title="Kişi bul"><span class="icon" aria-hidden="true"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg></span><span class="rail-label" data-en="Find people" data-tr="Kişi bul">Find people</span></button>
-      <button class="rail-button" data-page="saved" title="Saved messages" aria-label="Saved messages" data-en-title="Saved messages" data-tr-title="Kaydedilenler"><span class="icon" aria-hidden="true"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 3h12v18l-6-4-6 4V3Z"/></svg></span><span class="rail-label" data-en="Saved messages" data-tr="Kaydedilenler">Saved</span></button>
-      <div class="rail-spacer"></div>
-      <button id="settingsButton" class="rail-button" title="Settings" aria-label="Settings" data-en-title="Settings" data-tr-title="Ayarlar"><span class="icon" aria-hidden="true"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg></span><span class="rail-label" data-en="Settings" data-tr="Ayarlar">Settings</span></button>
-      <button id="profileButton" class="profile-avatar" title="Your profile" aria-label="Your profile" data-en-title="Your profile" data-tr-title="Profilin">?</button>
-    </nav>
-
-    <aside class="sidebar">
-      <header class="sidebar-head"><div><h2 id="sidebarTitle">Messages</h2></div><button id="sidebarAction" class="icon-button" title="Start a conversation" aria-label="Start a conversation" data-en-title="Start a conversation" data-tr-title="Sohbet başlat">＋</button></header>
-      <div id="sidebarContent" class="sidebar-content"></div>
-      <footer id="accountBar" class="account-bar"><button id="accountAvatar" class="mini-avatar profile-avatar-button" type="button" title="Your profile" aria-label="Your profile" data-en-title="Your profile" data-tr-title="Profilin">?</button><button id="accountProfileButton" class="account-meta account-profile-button" type="button"><strong id="accountName">Account</strong><span id="accountTag">@username</span></button><button id="logoutButton" class="icon-button subtle" title="Log out" aria-label="Log out" data-en-title="Log out" data-tr-title="Çıkış yap">⋯</button></footer>
-    </aside>
-
-    <section class="chat-area">
-      <header id="chatHeader" class="chat-header"><button id="sidebarToggleButton" class="icon-button sidebar-toggle" type="button" aria-label="Show conversations" aria-controls="sidebarContent" aria-expanded="false" data-en-title="Show conversations" data-tr-title="Sohbetleri göster"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button><div class="chat-heading"><div class="mini-avatar large-avatar" id="chatAvatar" aria-hidden="true">G</div><div class="chat-heading-copy"><p id="chatKindLabel" class="chat-kind-label visually-hidden">Direct message</p><h2 id="chatTitle">Messages</h2><p id="chatSubtitle" class="muted">Choose a friend or find someone new.</p><p id="cryptoConversationStatus" class="crypto-conversation-status hidden" aria-live="polite"></p><p id="typingIndicator" class="typing-indicator hidden" aria-live="polite"></p></div></div><div class="chat-tools"><div id="voiceTools" class="voice-tools hidden"><span id="voiceStatus" class="voice-status">Voice ready</span><button id="voiceCallButton" class="voice-start-button" title="Start voice call" aria-label="Start voice call"><span aria-hidden="true"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2Z"/></svg></span><span>Call</span></button></div><span id="connectionState" class="connection-state"><i class="status-dot"></i>Connecting</span><button id="enableEncryptionButton" class="button secondary crypto-toggle hidden" type="button">Enable encryption</button><button id="groupPlannerButton" class="icon-button hidden" title="Group planner" aria-label="Group planner" data-en-title="Group planner" data-tr-title="Grup planlayıcısı"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg></button><button id="manageGroupButton" class="icon-button hidden" title="Manage group" aria-label="Manage group" data-en-title="Manage group" data-tr-title="Grubu yönet"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="10" cy="8" r="4"/><path d="M3 20a7 7 0 0 1 10.5-6"/><circle cx="18" cy="17" r="2.5"/><path d="M18 12.5v2M18 19.5v2M13.5 17h2M20.5 17h2"/></svg></button><button id="userSafetyButton" class="button secondary hidden" type="button" data-en="Safety" data-tr="Güvenlik">Safety</button><button id="shortcutsButton" class="icon-button" title="Keyboard shortcuts" aria-label="Keyboard shortcuts" data-en-title="Keyboard shortcuts" data-tr-title="Klavye kısayolları">?</button><button id="searchInChat" class="icon-button" title="Search messages" aria-label="Search messages" data-en-title="Search messages" data-tr-title="Mesajlarda ara"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg></button></div></header>
-      <aside id="activeCallDock" class="active-call-dock hidden" aria-label="Current call" data-en-label="Current call" data-tr-label="Devam eden arama">
-        <span id="activeCallAvatar" class="mini-avatar" aria-hidden="true">G</span>
-        <div class="active-call-info"><strong id="activeCallName"></strong><span id="activeCallStatus" aria-live="polite"></span></div>
-        <div class="active-call-actions">
-          <button id="returnToCall" class="button secondary" type="button" data-en="Return to call" data-tr="Aramaya dön">Return to call</button>
-          <button id="activeCallMic" class="button secondary" type="button" aria-pressed="true"></button>
-          <button id="activeCallEnd" class="button danger" type="button"></button>
+    <!-- Uygulama -->
+    <section id="app" class="app hidden">
+      <aside class="sidebar">
+        <div class="side-top">
+          <button id="quick-switch" class="quick-switch" type="button">Sohbet bul ya da başlat</button>
+        </div>
+        <div class="side-scroll">
+          <button id="nav-friends" class="nav-item" type="button"><span class="nav-ico"></span><span>Arkadaşlar</span><span id="friends-badge" class="badge hidden"></span></button>
+          <div class="section-title"><span>Özel mesajlar</span><button id="new-group" class="icon-btn small" type="button" data-tip="Grup mesajı oluştur"></button></div>
+          <ul id="convo-list" class="convo-list"></ul>
+        </div>
+        <div class="me-bar">
+          <button id="me-panel" class="me-panel" type="button"></button>
+          <div class="me-actions">
+            <button id="btn-settings" class="icon-btn" type="button" data-tip="Kullanıcı ayarları"></button>
+          </div>
         </div>
       </aside>
-      <div id="pageContent" class="page-content"></div>
-      <div id="messagePanel" class="message-panel hidden">
-        <section id="voiceStage" class="voice-stage hidden" aria-labelledby="voiceStageTitle">
-          <div class="voice-stage-scroll">
-          <div class="voice-stage-head">
-            <div class="voice-peer-details"><h3 id="voiceStageTitle" data-en="Voice call" data-tr="Sesli arama">Voice call</h3><p class="voice-status-line"><i id="voiceStageDot" class="status-dot connecting"></i><span id="voiceStageStatus" aria-live="polite" data-en="Waiting to connect…" data-tr="Bağlanması bekleniyor…">Waiting to connect…</span><span id="voiceCallDuration" class="voice-call-duration hidden">00:00</span></p></div>
-            <div class="voice-stage-meta"><span id="voiceConnectionQuality" class="voice-connection-quality" data-en="Connection checking" data-tr="Bağlantı kontrol ediliyor">Connection checking</span><span class="voice-encryption-note" data-en="Live call" data-tr="Canlı arama">Live call</span><button id="voiceStageCompactButton" class="icon-button hidden" type="button" aria-expanded="true" title="Compact call view" data-en-title="Compact call view" data-tr-title="Kompakt arama görünümü">⌃</button></div>
+
+      <main id="main" class="main">
+        <!-- Arkadaşlar -->
+        <section id="friends-view" class="view">
+          <header class="topbar">
+            <span class="top-ico"></span>
+            <h2>Arkadaşlar</h2>
+            <div class="divider"></div>
+            <nav id="friend-tabs" class="tabs">
+              <button data-tab="online" type="button">Çevrimiçi</button>
+              <button data-tab="all" type="button">Tümü</button>
+              <button data-tab="pending" type="button">Bekleyen <span id="pending-badge" class="badge hidden"></span></button>
+              <button data-tab="add" type="button" class="add-tab">Arkadaş ekle</button>
+            </nav>
+          </header>
+          <div class="friends-body">
+            <div id="friends-content" class="friends-content"></div>
+            <aside id="active-now" class="active-now"></aside>
           </div>
-          <div class="voice-participants" role="group" aria-label="Call participants" data-en-label="Call participants" data-tr-label="Arama katılımcıları">
-            <button id="voicePeerCard" class="voice-participant-card peer-participant" type="button" aria-haspopup="menu" aria-expanded="false" title="Right-click to mute or unmute this caller" data-en-title="Right-click to mute or unmute this caller" data-tr-title="Arayanın sesini kısmak veya açmak için sağ tıkla">
-              <span id="voicePeerAvatar" class="voice-peer-avatar voice-participant-avatar">G</span>
-              <span class="voice-participant-copy"><strong id="voicePeerName">Your friend</strong><span class="voice-participant-speaking"><i class="voice-speaking-dot"></i><span id="voicePeerSpeaking">Listening</span></span></span>
-              <span id="voicePeerMutedBadge" class="voice-participant-muted hidden">Muted for you</span>
-            </button>
-            <div id="voiceLocalCard" class="voice-participant-card local-participant">
-              <span id="voiceLocalAvatar" class="voice-peer-avatar voice-participant-avatar">G</span>
-              <span class="voice-participant-copy"><span class="voice-participant-name"><strong id="voiceLocalName">You</strong><span class="voice-you-pill" data-en="You" data-tr="Sen">You</span></span><span class="voice-participant-speaking"><i class="voice-speaking-dot"></i><span id="voiceLocalSpeaking">Microphone on</span></span></span>
-              <span id="voiceLocalMutedBadge" class="voice-participant-muted hidden">Mic off</span>
-            </div>
-            <div id="groupVoiceParticipants" class="group-voice-participants hidden" aria-live="polite"></div>
-          </div>
-          <div id="voiceParticipantMenu" class="voice-participant-menu hidden" role="menu">
-            <button id="voiceParticipantMuteAction" type="button" role="menuitem">Mute their audio</button>
-            <label class="voice-participant-volume"><span data-en="Their volume" data-tr="Ses seviyesi">Their volume</span><output id="voiceParticipantVolumeValue">100%</output><input id="voiceParticipantVolume" type="range" min="0" max="200" value="100"></label>
-            <button id="voiceParticipantProfileAction" type="button" role="menuitem" data-en="View profile" data-tr="Profili görüntüle">View profile</button>
-            <p data-en="Only changes what you hear." data-tr="Yalnızca senin duyduğun sesi etkiler.">Only changes what you hear.</p>
-          </div>
-          <dialog id="profilePreviewDialog" class="dialog profile-preview-dialog" aria-labelledby="profilePreviewName"><form method="dialog" class="dialog-top"><div><h2 id="profilePreviewName">Ghost</h2></div><button class="icon-button" aria-label="Close" data-en-title="Close" data-tr-title="Kapat">×</button></form><div class="profile-preview-body"><span id="profilePreviewAvatar" class="profile-preview-avatar">G</span><strong id="profilePreviewTag">@ghost</strong><span id="profilePreviewPresence" class="presence-copy"></span></div></dialog>
-          <dialog id="mediaPreviewDialog" class="dialog media-preview-dialog" aria-labelledby="mediaPreviewName"><form method="dialog" class="dialog-top"><div><h2 id="mediaPreviewName">Preview</h2></div><button class="icon-button" aria-label="Close" data-en-title="Close" data-tr-title="Kapat">×</button></form><div id="mediaPreviewContent" class="media-preview-content"></div></dialog>
-          <div id="screenShareLayout" class="screen-share-layout">
-            <div id="groupVoiceMedia" class="group-voice-media hidden"></div>
-            <div id="remoteScreenPanel" class="screen-share-panel remote-screen-panel hidden">
-              <span class="screen-share-badge" data-en="Friend’s screen" data-tr="Arkadaşının ekranı">Friend’s screen</span>
-              <button id="expandRemoteScreen" class="screen-expand-button" type="button" data-en="Expand" data-tr="Büyüt">Expand</button>
-              <video id="remoteScreen" class="remote-screen" autoplay playsinline muted></video>
-            </div>
-            <div id="localScreenPanel" class="screen-share-panel local-screen-panel hidden">
-              <span class="screen-share-badge live" data-en="You are sharing" data-tr="Ekranını paylaşıyorsun">You are sharing</span>
-              <video id="localScreen" class="local-screen" autoplay playsinline muted></video>
-            </div>
-          </div>
-            <div id="voiceDeviceRow" class="voice-device-row hidden">
-              <label class="voice-device-picker"><span data-en="Microphone" data-tr="Mikrofon">Microphone</span><select id="voiceCallMicSelect"><option value="" data-en="System default" data-tr="Sistem varsayılanı">System default</option></select></label>
-              <label class="voice-device-picker"><span data-en="Speaker" data-tr="Hoparlör">Speaker</span><select id="voiceCallSpeakerSelect"><option value="" data-en="System default" data-tr="Sistem varsayılanı">System default</option></select></label>
-              <button id="voiceRefreshDevices" class="voice-refresh-button" type="button" title="Refresh audio devices" aria-label="Refresh audio devices" data-en-title="Refresh audio devices" data-tr-title="Ses aygıtlarını yenile"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M20 7v5h-5M4 17v-5h5M5.5 7a7 7 0 0 1 12-2L20 8M4 16l2.5 3a7 7 0 0 0 12-2"/></svg></button>
-            </div>
-          </div>
-          <div class="voice-stage-body">
-            <div class="voice-stage-controls">
-              <div class="voice-control-group">
-                <button id="voiceStageMicButton" class="voice-control-button" type="button" aria-pressed="true"><span id="voiceStageMicIcon" class="voice-control-icon" aria-hidden="true"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3M8 22h8"/></svg></span><span id="voiceStageMicLabel">Turn mic on</span></button>
-                <button id="voiceOutputButton" class="voice-control-button" type="button" aria-pressed="false"><span id="voiceOutputIcon" class="voice-control-icon" aria-hidden="true"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m11 4-6 5H2v6h3l6 5V4ZM15 8a6 6 0 0 1 0 8M18 5a10 10 0 0 1 0 14"/></svg></span><span id="voiceOutputLabel">Sound on</span></button>
-                <button id="voiceDeviceButton" class="voice-control-button" type="button" aria-expanded="false"><span class="voice-control-icon" aria-hidden="true"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 14v-3a8 8 0 0 1 16 0v3M4 12H2v7h4v-7H4ZM20 12h2v7h-4v-7h2Z"/></svg></span><span data-en="Devices" data-tr="Aygıtlar">Devices</span></button>
-                <button id="voiceWatchButton" class="voice-control-button" type="button" aria-expanded="false"><span class="voice-control-icon" aria-hidden="true"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 22h8M12 17v5M12 13V7m-3 3 3-3 3 3"/></svg></span><span>Watch Party</span></button>
-                <button id="voiceStageShareButton" class="voice-control-button hidden" type="button"><span id="voiceStageShareIcon" class="voice-control-icon" aria-hidden="true"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 22h8M12 17v5M12 13V7m-3 3 3-3 3 3"/></svg></span><span id="voiceStageShareLabel">Share screen</span></button>
-                <button id="voiceRefreshScreenButton" class="voice-control-button hidden" type="button" title="Refresh screen share" data-en-title="Refresh screen share" data-tr-title="Ekran paylaşımını yenile"><span class="voice-control-icon" aria-hidden="true"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M20 7v5h-5M4 17v-5h5M5.5 7a7 7 0 0 1 12-2L20 8M4 16l2.5 3a7 7 0 0 0 12-2"/></svg></span><span data-en="Refresh share" data-tr="Paylaşımı yenile">Refresh share</span></button>
-                <button id="voicePreviewButton" class="voice-control-button hidden" type="button" aria-pressed="false"><span class="voice-control-icon" aria-hidden="true"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="2" y="4" width="20" height="16" rx="2"/><rect x="12" y="11" width="7" height="6" rx="1"/></svg></span><span data-en="Hide preview" data-tr="Önizlemeyi gizle">Hide preview</span></button>
-              </div>
-              <div class="voice-control-group voice-call-actions">
-                <button id="voiceStageAccept" class="button primary hidden" type="button">Join call</button>
-                <button id="voiceStageDecline" class="button secondary hidden" type="button" data-en="Decline" data-tr="Reddet">Decline</button>
-                <button id="voiceHangupButton" class="voice-control-button voice-end-button hidden" type="button"><span class="voice-control-icon" aria-hidden="true"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 15v-4c5-5 13-5 18 0v4l-5-1v-3a13 13 0 0 0-8 0v3l-5 1Z"/></svg></span><span>End call</span></button>
-              </div>
-            </div>
-            <p id="voiceDeviceNotice" class="voice-device-notice" data-en="You can change devices above at any time." data-tr="Aygıtlarını istediğin zaman yukarıdan değiştirebilirsin.">You can change devices above at any time.</p>
-            <details id="voiceCallNotes" class="voice-call-notes hidden"><summary data-en="Shared call note" data-tr="Ortak arama notu">Shared call note</summary><textarea id="voiceCallNote" maxlength="1200" rows="2" placeholder="Write a note for this call…" data-en-placeholder="Write a note for this call…" data-tr-placeholder="Bu arama için not yaz…" aria-label="Shared call note"></textarea><small data-en="Visible only during this call. It is not saved to the chat." data-tr="Yalnızca bu aramada görünür. Sohbete kaydedilmez.">Visible only during this call. It is not saved to the chat.</small></details>
-            <section id="watchPartyPanel" class="watch-party hidden" aria-label="Watch Party">
-              <header><strong>Watch Party</strong><button id="watchPartyClose" class="icon-button" type="button" aria-label="Close">×</button></header>
-              <form id="watchPartyForm"><input id="watchPartyUrl" type="url" placeholder="HTTPS video bağlantısı / video link" required><button class="button primary" type="submit" data-en="Watch together" data-tr="Birlikte izle">Watch together</button></form>
-              <div class="watch-party-tools"><button id="watchPartyFileButton" class="button secondary" type="button" data-en="Choose video file" data-tr="Video dosyası seç">Choose video file</button><input id="watchPartyFile" type="file" accept="video/*" hidden><button id="watchPartyApp" class="button secondary" type="button" data-en="Share an app / window" data-tr="Uygulama / pencere paylaş">Share an app / window</button></div>
-              <p id="watchPartyStatus" role="status" data-en="Video links synchronize play, pause and seeking. For local files, both people select the same file. App sharing streams the chosen window." data-tr="Video bağlantılarında oynatma, duraklatma ve sarma eşitlenir. Yerel dosyalarda ikiniz de aynı dosyayı seçin. Uygulama paylaşımı seçilen pencereyi aktarır.">Video links synchronize play, pause and seeking. For local files, both people select the same file. App sharing streams the chosen window.</p>
-              <video id="watchPartyVideo" playsinline preload="metadata"></video>
-              <small data-en="Local video stays on your device; only its size and a short fingerprint are shared for matching. Video links load directly on each device." data-tr="Yerel video cihazında kalır; eşleştirme için yalnızca boyutu ve kısa parmak izi paylaşılır. Video bağlantısı her cihazda doğrudan yüklenir.">Local video stays on your device; only its size and a short fingerprint are shared for matching. Video links load directly on each device.</small>
-              <div class="watch-party-tools"><button id="watchPartyPlay" class="button secondary" type="button" data-en="Play / pause" data-tr="Oynat / duraklat">Play / pause</button><input id="watchPartySeek" type="range" min="0" max="100" value="0" step="0.1" aria-label="Video position"><span id="watchPartyTime">0:00</span><button id="watchPartyStop" class="button secondary" type="button" data-en="End session" data-tr="Oturumu bitir">End session</button></div>
-            </section>
-          </div>
-          <audio id="remoteAudio" autoplay playsinline></audio><button id="enableCallAudio" class="button secondary hidden" type="button" data-en="Enable call audio" data-tr="Çağrı sesini aç">Enable call audio</button>
         </section>
-        <div id="loadOlderRow" class="load-older-row"><button id="loadOlder" class="text-button">Load earlier messages</button></div>
-        <div id="messages" class="messages" role="log" aria-live="polite"></div>
-        <button id="jumpToLatest" class="jump-to-latest hidden" type="button" data-en="Jump to latest" data-tr="Son mesaja git">Jump to latest</button>
-        <div id="replyComposerPreview" class="reply-composer-preview hidden"><span id="replyComposerText"></span><button id="cancelReply" type="button" class="icon-button" aria-label="Cancel reply" data-en-title="Cancel reply" data-tr-title="Yanıtı iptal et">×</button></div>
-        <form id="composer" class="composer"><input id="attachmentInput" class="visually-hidden" type="file" multiple aria-hidden="true" tabindex="-1"><button id="attachFileButton" class="attach-file-button" type="button" title="Attach a photo, video, or file" aria-label="Attach a photo, video, or file" data-en-title="Attach a photo, video, or file" data-tr-title="Fotoğraf, video veya dosya ekle">＋</button><textarea id="messageInput" rows="1" maxlength="4000" placeholder="Write a message…" aria-label="Write a message" data-en-placeholder="Write a message…" data-tr-placeholder="Mesaj yaz…" data-en-label="Write a message" data-tr-label="Mesaj yaz"></textarea><button class="send-button" type="submit" aria-label="Send message" data-en-title="Send message" data-tr-title="Mesajı gönder">↑</button><div class="composer-hint" data-en="Enter to send, Shift + Enter for a new line, paste or drop media" data-tr="Göndermek için Enter, yeni satır için Shift + Enter, medyayı yapıştır veya sürükle">Enter to send, Shift + Enter for a new line, paste or drop media</div></form>
-      </div>
+
+        <!-- Sohbet -->
+        <section id="convo-view" class="view hidden">
+          <header class="topbar" id="convo-top"></header>
+          <div class="convo-body">
+            <div class="convo-main" id="chat">
+              <div id="messages" class="messages" aria-live="polite"></div>
+              <div class="composer-wrap">
+                <div id="typing" class="typing"></div>
+                <div class="composer-box">
+                  <div id="reply-bar" class="reply-bar hidden"></div>
+                  <div id="pending" class="pending hidden"></div>
+                  <form id="composer" class="composer">
+                    <button id="attach-btn" type="button" class="icon-btn attach" data-tip="Dosya yükle"></button>
+                    <input id="file-input" type="file" multiple hidden />
+                    <textarea id="input" rows="1" placeholder="Mesaj yaz…"></textarea>
+                    <button id="emoji-btn" type="button" class="icon-btn emoji-btn" data-tip="Emoji seç">😀</button>
+                  </form>
+                  <div id="mention-pop" class="mention-pop hidden"></div>
+                </div>
+              </div>
+              <div id="drop-hint" class="drop-hint hidden"><div><b>Dosya yükle</b><span>Bırakınca sohbete eklenir</span></div></div>
+            </div>
+            <aside id="side-panel" class="side-panel"></aside>
+          </div>
+        </section>
+      </main>
     </section>
-  </div>
-  <div id="appContextMenu" class="app-context-menu hidden" role="menu" aria-label="Context actions"></div>
 
-  <dialog id="shortcutsDialog" class="dialog shortcuts-dialog" aria-labelledby="shortcutsTitle">
-    <form method="dialog" class="dialog-top"><div><h2 id="shortcutsTitle" data-en="Keyboard shortcuts" data-tr="Klavye kısayolları">Keyboard shortcuts</h2></div><button class="icon-button" aria-label="Close" data-en-title="Close" data-tr-title="Kapat">×</button></form>
-    <div class="dialog-body shortcuts-list">
-      <p><kbd>Ctrl</kbd><span>+</span><kbd>K</kbd><span data-en="Find people or messages" data-tr="Kişi veya mesaj ara">Find people or messages</span></p>
-      <p><kbd>Enter</kbd><span data-en="Send a message" data-tr="Mesaj gönder">Send a message</span></p>
-      <p><kbd>Shift</kbd><span>+</span><kbd>Enter</kbd><span data-en="New line in a message" data-tr="Mesajda yeni satır">New line in a message</span></p>
-      <p><kbd>?</kbd><span data-en="Open this guide" data-tr="Bu rehberi aç">Open this guide</span></p>
-      <p><kbd>Esc</kbd><span data-en="Leave the current control" data-tr="Açık kontrolü kapat">Leave the current control</span></p>
-    </div>
-  </dialog>
-
-  <dialog id="groupPlannerDialog" class="dialog group-manage-dialog" aria-labelledby="groupPlannerTitle">
-    <form method="dialog" class="dialog-top"><div><h2 id="groupPlannerTitle" data-en="Group planner" data-tr="Grup planlayıcısı">Group planner</h2></div><button class="icon-button" aria-label="Close" data-en-title="Close" data-tr-title="Kapat">×</button></form>
-    <div class="dialog-body">
-      <section class="group-manage-section"><h3 data-en="Quick poll" data-tr="Hızlı anket">Quick poll</h3><label><span data-en="Question" data-tr="Soru">Question</span><input id="groupPollQuestion" maxlength="240"></label><label><span data-en="Options (one per line)" data-tr="Seçenekler (her satıra bir tane)">Options (one per line)</span><textarea id="groupPollOptions" rows="4" maxlength="800"></textarea></label><button id="createGroupPoll" class="button secondary" type="button" data-en="Create poll" data-tr="Anket oluştur">Create poll</button></section>
-      <section class="group-manage-section"><h3 data-en="Make a plan" data-tr="Plan oluştur">Make a plan</h3><label><span data-en="Title" data-tr="Başlık">Title</span><input id="groupEventTitle" maxlength="140"></label><label><span data-en="When" data-tr="Ne zaman">When</span><input id="groupEventTime" type="datetime-local"></label><label><span data-en="Notes (optional)" data-tr="Notlar (isteğe bağlı)">Notes (optional)</span><textarea id="groupEventDetails" rows="3" maxlength="1500"></textarea></label><button id="createGroupEvent" class="button secondary" type="button" data-en="Create event" data-tr="Etkinlik oluştur">Create event</button></section>
-      <section class="group-manage-section"><h3 data-en="Active polls" data-tr="Açık anketler">Active polls</h3><div id="groupPollList" class="group-members-list"></div></section>
-      <section class="group-manage-section"><h3 data-en="Upcoming" data-tr="Yaklaşanlar">Upcoming</h3><div id="groupEventList" class="group-members-list"></div></section>
-      <p id="groupPlannerStatus" class="fine-print" aria-live="polite"></p>
-    </div>
-  </dialog>
-
-  <dialog id="newConversationDialog" class="dialog" aria-labelledby="newConversationTitle">
-    <form method="dialog" class="dialog-top"><div><h2 id="newConversationTitle" data-en="Start a conversation" data-tr="Sohbet başlat">Start a conversation</h2></div><button class="icon-button" aria-label="Close" data-en-title="Close" data-tr-title="Kapat">×</button></form>
-    <div class="dialog-body">
-      <p class="muted small-copy" data-en="Start a private chat or bring a few friends together." data-tr="Özel sohbet başlat ya da birkaç arkadaşını bir araya getir.">Start a private chat or bring a few friends together.</p>
-      <div class="dialog-actions conversation-options"><button id="findPeopleAction" class="button secondary" type="button" data-en="Find people" data-tr="Kişi bul">Find people</button><button id="createGroupAction" class="button primary" type="button" data-en="Create group" data-tr="Grup oluştur">Create group</button><button id="joinGroupAction" class="button secondary" type="button" data-en="Join with invite code" data-tr="Davet koduyla katıl">Join with invite code</button></div>
-    </div>
-  </dialog>
-
-  <dialog id="groupDialog" class="dialog" aria-labelledby="createGroupTitle">
-    <form method="dialog" class="dialog-top"><div><h2 id="createGroupTitle" data-en="Create a group" data-tr="Grup oluştur">Create a group</h2></div><button class="icon-button" aria-label="Close" data-en-title="Close" data-tr-title="Kapat">×</button></form>
-    <form id="groupForm" class="dialog-body">
-      <label><span data-en="Group name" data-tr="Grup adı">Group name</span><input id="groupNameInput" maxlength="50" required></label>
-      <div><div class="section-label" data-en="Choose 2 to 15 friends" data-tr="2 ile 15 arkadaş seç">Choose 2 to 15 friends</div><div id="groupFriendList" class="group-friend-list"></div></div>
-      <p class="fine-print" data-en="Only accepted friends can be added. You can invite up to 15 friends." data-tr="Yalnızca arkadaş olarak eklediğin kişileri seçebilirsin. En fazla 15 arkadaş davet edebilirsin.">Only accepted friends can be added. You can invite up to 15 friends.</p>
-      <div class="dialog-actions"><button id="submitGroup" class="button primary" type="submit" data-en="Create group" data-tr="Grup oluştur">Create group</button></div>
-    </form>
-  </dialog>
-  <dialog id="groupManageDialog" class="dialog group-manage-dialog" aria-labelledby="manageGroupTitle">
-    <form method="dialog" class="dialog-top"><div><h2 id="manageGroupTitle" data-en="Manage group" data-tr="Grubu yönet">Manage group</h2></div><button class="icon-button" aria-label="Close" data-en-title="Close" data-tr-title="Kapat">×</button></form>
-    <div class="dialog-body">
-      <section id="groupNameEditor" class="group-manage-section hidden">
-        <label><span data-en="Group name" data-tr="Grup adı">Group name</span><input id="manageGroupName" maxlength="50"></label>
-        <button id="saveGroupName" class="button secondary" type="button" data-en="Save name" data-tr="Adı kaydet">Save name</button>
-      </section>
-      <section class="group-manage-section"><h3 data-en="Members" data-tr="Üyeler">Members</h3><div id="groupMembersList" class="group-members-list" aria-live="polite"></div></section>
-      <section id="groupInviteSection" class="group-manage-section hidden"><h3 data-en="Invite friends" data-tr="Arkadaş davet et">Invite friends</h3><p id="encryptedGroupInviteHint" class="fine-print hidden" data-en="Verify each selected friend's full security code through another trusted channel before adding them to this encrypted group." data-tr="Seçtiğin her arkadaşın tam güvenlik kodunu şifreli gruba eklemeden önce başka güvenilir bir kanaldan doğrula.">Verify each selected friend's full security code through another trusted channel before adding them to this encrypted group.</p><div id="groupInviteList" class="group-friend-list"></div><button id="inviteGroupFriends" class="button primary" type="button" data-en="Add selected friends" data-tr="Seçilen arkadaşları ekle">Add selected friends</button><div id="groupInviteCodeSection"><div class="group-manage-divider"></div><h3 data-en="Invite codes" data-tr="Davet kodları">Invite codes</h3><p class="fine-print" data-en="Each code expires after 7 days, allows up to 20 joins, and is shown only once. You can copy the code or a link that opens GhostChat." data-tr="Her kod 7 gün sonra geçersiz olur, en fazla 20 katılıma izin verir ve yalnızca bir kez gösterilir. Kodu ya da GhostChat'i açan bağlantıyı kopyalayabilirsin.">Each code expires after 7 days, allows up to 20 joins, and is shown only once. You can copy the code or a link that opens GhostChat.</p><div id="groupInvitesList" class="group-invites-list"></div><button id="generateGroupInvite" class="button secondary" type="button" data-en="Create invite code" data-tr="Davet kodu oluştur">Create invite code</button></div></section>
-      <p id="groupManageStatus" class="fine-print" aria-live="polite"></p>
-    </div>
-  </dialog>
-
-  <dialog id="joinGroupDialog" class="dialog" aria-labelledby="joinGroupTitle">
-    <form method="dialog" class="dialog-top"><div><h2 id="joinGroupTitle" data-en="Join a group" data-tr="Gruba katıl">Join a group</h2></div><button class="icon-button" aria-label="Close" data-en-title="Close" data-tr-title="Kapat">×</button></form>
-    <form id="joinGroupForm" class="dialog-body"><label><span data-en="Invite code" data-tr="Davet kodu">Invite code</span><input id="groupInviteCodeInput" maxlength="64" autocomplete="off" spellcheck="false" required></label><p class="fine-print" data-en="Only use invite codes from people you trust." data-tr="Yalnızca güvendiğin kişilerden gelen davet kodlarını kullan.">Only use invite codes from people you trust.</p><div class="dialog-actions"><button id="submitGroupInvite" class="button primary" type="submit" data-en="Join group" data-tr="Gruba katıl">Join group</button></div></form>
-  </dialog>
-
-  <dialog id="userSafetyDialog" class="dialog" aria-labelledby="userSafetyTitle">
-    <form method="dialog" class="dialog-top"><div><h2 id="userSafetyTitle" data-en="Safety and reporting" data-tr="Güvenlik ve bildirim">Safety and reporting</h2></div><button class="icon-button" aria-label="Close" data-en-title="Close" data-tr-title="Kapat">×</button></form>
-    <div class="dialog-body">
-      <p class="muted small-copy" data-en="Blocking removes the friendship and stops new direct messages and calls. Existing chat history stays available. Reports are sent to and stored by this server, and its operator can read them. Only the reason and details you enter are included; chat messages and attachments are never attached automatically. GhostChat has no moderation console or guaranteed response time." data-tr="Engellemek arkadaşlığı kaldırır ve yeni özel mesajları ile aramaları durdurur. Eski sohbet geçmişi görünür kalır. Bildirim bu sunucuya gönderilir ve kaydedilir; sunucu yöneticisi okuyabilir. Yalnızca seçtiğin neden ve yazdığın açıklama eklenir; mesajlar ve dosyalar otomatik eklenmez. GhostChat'te moderasyon paneli veya yanıt süresi garantisi yoktur.">Blocking removes the friendship and stops new direct messages and calls. Existing chat history stays available. Reports are sent to and stored by this server, and its operator can read them. Only the reason and details you enter are included; chat messages and attachments are never attached automatically. GhostChat has no moderation console or guaranteed response time.</p>
-      <button id="safetyBlockButton" class="button danger" type="button" data-en="Block user" data-tr="Kullanıcıyı engelle">Block user</button>
-      <form id="safetyReportForm" class="dialog-body safety-report-form">
-        <h3 data-en="Report this user" data-tr="Bu kullanıcıyı bildir">Report this user</h3>
-        <label><span data-en="Reason" data-tr="Neden">Reason</span><select id="safetyReportCategory" required><option value="" data-en="Choose a reason" data-tr="Bir neden seç">Choose a reason</option><option value="harassment" data-en="Harassment" data-tr="Taciz">Harassment</option><option value="spam" data-en="Spam or scams" data-tr="Spam veya dolandırıcılık">Spam or scams</option><option value="threats" data-en="Threats" data-tr="Tehdit">Threats</option><option value="other" data-en="Other" data-tr="Diğer">Other</option></select></label>
-        <label><span data-en="Details (optional)" data-tr="Açıklama (isteğe bağlı)">Details (optional)</span><textarea id="safetyReportDetails" maxlength="1000" rows="4"></textarea></label>
-        <div class="dialog-actions"><button class="button primary" type="submit" data-en="Send report" data-tr="Bildirimi gönder">Send report</button></div>
-      </form>
-    </div>
-  </dialog>
-
-  <dialog id="settingsDialog" class="dialog" aria-labelledby="settingsTitle">
-    <form method="dialog" class="dialog-top"><div><h2 id="settingsTitle" data-en="Settings" data-tr="Ayarlar">Settings</h2></div><button class="icon-button" aria-label="Close" data-en-title="Close" data-tr-title="Kapat">×</button></form>
-    <div class="dialog-body">
-      <section class="settings-section">
-        <h3 class="settings-section-title" data-en="Profile" data-tr="Profil">Profile</h3>
-        <div class="settings-section-content">
-          <label><span data-en="Display name" data-tr="Görünen ad">Display name</span><input id="profileNameInput" maxlength="32"></label>
-          <label><span data-en="Username" data-tr="Kullanıcı adı">Username</span><input id="profileUsernameInput" maxlength="24" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="username"><small class="optional" data-en="3 to 24 letters, numbers, or underscores. Your tag changes when you save." data-tr="3 ile 24 arası harf, rakam veya alt çizgi. Kaydedince etiketin değişir.">3 to 24 letters, numbers, or underscores. Your tag changes when you save.</small></label>
-          <label class="avatar-upload-row profile-photo-row" for="profileAvatarInput"><span id="profileAvatarPreview" class="mini-avatar avatar-preview">G</span><span class="avatar-upload-copy"><strong data-en="Profile picture" data-tr="Profil fotoğrafı">Profile picture</strong><small data-en="JPG/PNG or animated GIF/WebP · animations max 80 KB" data-tr="JPG/PNG veya hareketli GIF/WebP · animasyonlar en fazla 80 KB">JPG/PNG or animated GIF/WebP · animations max 80 KB</small></span><span class="button secondary avatar-choose" data-en="Choose" data-tr="Seç">Choose</span><input id="profileAvatarInput" class="visually-hidden" type="file" accept="image/jpeg,image/png,image/gif,image/webp"></label>
-          <label class="setting-row"><span data-en="Activity" data-tr="Aktiflik">Activity</span><select id="presenceMode"><option value="online" data-en="Online" data-tr="Aktif">Online</option><option value="invisible" data-en="Invisible" data-tr="Görünmez">Invisible</option><option value="dnd" data-en="Do not disturb" data-tr="Rahatsız etme">Do not disturb</option></select></label>
-          <div class="dialog-actions"><button id="removeProfileAvatar" class="button secondary" type="button" data-en="Remove photo" data-tr="Fotoğrafı kaldır">Remove photo</button><button id="saveProfile" class="button primary" type="button" data-en="Save profile" data-tr="Profili kaydet">Save profile</button></div>
-          <p class="fine-print"><span data-en="Your random tag" data-tr="Rastgele etiketin">Your random tag</span> <strong id="profileTagLabel">@username</strong></p>
-        </div>
-      </section>
-      <section id="encryptionSettingsSection" class="settings-section">
-        <h3 class="settings-section-title" data-en="Private messaging setup" data-tr="Özel mesaj hazırlığı">Private messaging setup</h3>
-        <div class="settings-section-content">
-          <p class="muted small-copy" data-en="Prepare this device and publish a one-time key package. This only prepares the device; direct-message encryption starts after both people set it up and verify each other." data-tr="Bu cihazı hazırla ve tek kullanımlık anahtar paketi yayımla. Bu yalnızca cihazı hazırlar; özel mesaj şifrelemesi iki taraf da kurulumu tamamlayıp birbirini doğrulayınca başlar.">Prepare this device and publish a one-time key package. This only prepares the device; direct-message encryption starts after both people set it up and verify each other.</p>
-          <p class="fine-print crypto-recovery-warning" data-en="Encrypted chat keys are stored on this Windows device. Your account recovery key does not restore them. Reinstalling Windows or losing this device can make existing encrypted chats unreadable; device backup and transfer are not supported yet." data-tr="Şifreli sohbet anahtarları bu Windows cihazında tutulur. Hesap kurtarma anahtarın bunları geri yüklemez. Windows'u yeniden kurmak veya bu cihazı kaybetmek mevcut şifreli sohbetleri okunamaz hâle getirebilir; cihaz yedekleme ve aktarımı henüz desteklenmiyor.">Encrypted chat keys are stored on this Windows device. Your account recovery key does not restore them. Reinstalling Windows or losing this device can make existing encrypted chats unreadable; device backup and transfer are not supported yet.</p>
-          <div class="dialog-actions"><button id="prepareCryptoDeviceButton" class="button secondary" type="button" data-en="Prepare this device" data-tr="Bu cihazı hazırla">Prepare this device</button></div>
-          <div id="cryptoDeviceDetails" class="crypto-device-details hidden" aria-live="polite">
-            <p><span data-en="Device ID" data-tr="Cihaz kimliği">Device ID</span> <strong id="cryptoDeviceIdValue"></strong></p>
-            <p><span data-en="Identity fingerprint" data-tr="Kimlik parmak izi">Identity fingerprint</span> <strong id="cryptoFingerprintValue" class="crypto-fingerprint"></strong></p>
-          </div>
-          <p id="cryptoDeviceStatus" class="fine-print" aria-live="polite" data-en="No encryption device is prepared on this account yet." data-tr="Bu hesap için henüz şifreleme cihazı hazırlanmadı.">No encryption device is prepared on this account yet.</p>
-          <div class="crypto-device-manager">
-            <div class="dialog-actions"><button id="refreshCryptoDevices" class="button secondary" type="button" data-en="Manage encryption devices" data-tr="Şifreleme cihazlarını yönet">Manage encryption devices</button></div>
-            <p class="fine-print" data-en="Revocation blocks this encryption-device ID from claiming unclaimed key packages on this server. It does not sign out the device's app sessions, block account access, revoke packages already claimed, or remove it from existing encrypted groups." data-tr="İptal, bu şifreleme cihazı kimliğinin sunucudaki alınmamış anahtar paketlerini almasını engeller. Cihazın uygulama oturumlarını kapatmaz, hesap erişimini engellemez, alınmış paketleri iptal etmez veya mevcut şifreli gruplardan çıkarmaz.">Revocation blocks this encryption-device ID from claiming unclaimed key packages on this server. It does not sign out the device's app sessions, block account access, revoke packages already claimed, or remove it from existing encrypted groups.</p>
-            <div id="cryptoDeviceList" class="crypto-device-list" aria-live="polite"></div>
-          </div>
-        </div>
-      </section>
-      <section id="connectionSettingsSection" class="settings-section">
-        <h3 class="settings-section-title" data-en="Connection" data-tr="Bağlantı">Connection</h3>
-        <div class="settings-section-content">
-          <label><span data-en="Server address" data-tr="Sunucu adresi">Server address</span> <span class="optional" data-en="Enter an HTTPS address, then choose Change server. Leave empty to use the local server." data-tr="HTTPS adresini girip Sunucuyu değiştir'e bas. Yerel sunucu için boş bırak.">Enter an HTTPS address, then choose Change server. Leave empty to use the local server.</span><input id="serverAddressInput" type="url" placeholder="https://ghost-cassper.duckdns.org"></label>
-          <div class="dialog-actions"><button id="changeServerButton" class="button primary" type="button" data-en="Change server" data-tr="Sunucuyu değiştir">Change server</button></div>
-          <p class="fine-print" data-en="Remote servers must use HTTPS and trust the GhostChat desktop origin. Session tokens are stored in Windows Credential Manager." data-tr="Uzak sunucular HTTPS kullanmalı ve GhostChat masaüstü kaynağına izin vermeli. Oturum anahtarları Windows Kimlik Bilgisi Yöneticisi'nde saklanır.">Remote servers must use HTTPS and trust the GhostChat desktop origin. Session tokens are stored in Windows Credential Manager.</p>
-        </div>
-      </section>
-      <section class="settings-section">
-        <h3 class="settings-section-title" data-en="Appearance" data-tr="Görünüm">Appearance</h3>
-        <div class="settings-section-content">
-          <label class="setting-row"><span data-en="Language" data-tr="Dil">Language</span><select id="languageSelect"><option value="en">English</option><option value="tr">Türkçe</option></select></label>
-          <div class="setting-row theme-picker-row"><span><strong data-en="Theme" data-tr="Tema">Theme</strong><small data-en="Signage is the default: route lines and light motion. Plain is quiet, with no motion." data-tr="Varsayılan tema tabela: hat çizgileri ve hafif hareket. Sade tema sakindir, hareket içermez.">Signage is the default: route lines and light motion. Plain is quiet, with no motion.</small></span><div class="theme-choices" role="group" data-en-label="Theme" data-tr-label="Tema"><button type="button" class="theme-choice" data-theme-choice="signage" data-en="Signage" data-tr="Tabela">Signage</button><button type="button" class="theme-choice" data-theme-choice="plain" data-en="Plain" data-tr="Sade">Plain</button></div><select id="themeSelect" class="visually-hidden"><option value="signage" data-en="Signage" data-tr="Tabela">Signage</option><option value="plain" data-en="Plain" data-tr="Sade">Plain</option></select></div>
-          <label class="setting-row"><span data-en="Text size" data-tr="Yazı boyutu">Text size</span><select id="textSize"><option value="14" data-en="Compact" data-tr="Küçük">Compact</option><option value="15" data-en="Default" data-tr="Varsayılan">Default</option><option value="17" data-en="Large" data-tr="Büyük">Large</option></select></label>
-          <label class="setting-row"><span data-en="Motion" data-tr="Hareketler">Motion</span><select id="motionSelect"><option value="full" data-en="Full" data-tr="Tam">Full</option><option value="reduced" data-en="Reduced" data-tr="Azaltılmış">Reduced</option></select></label>
-          <label class="theme-wallpaper-upload" for="themeWallpaperInput"><span><strong data-en="Custom wallpaper" data-tr="Özel duvar kâğıdı">Custom wallpaper</strong><small data-en="JPG/PNG is optimized; small GIF/WebP loops are kept animated." data-tr="JPG/PNG optimize edilir; küçük GIF/WebP döngüleri hareketli kalır.">JPG/PNG is optimized; small GIF/WebP loops are kept animated.</small></span><span class="button secondary avatar-choose" data-en="Choose photo" data-tr="Fotoğraf seç">Choose photo</span><input id="themeWallpaperInput" class="visually-hidden" type="file" accept="image/jpeg,image/png,image/gif,image/webp"></label>
-          <label class="setting-row"><span data-en="Wallpaper shade" data-tr="Duvar kâğıdı koyuluğu">Wallpaper shade</span><input id="themeWallpaperShade" type="range" min="20" max="88" value="58"></label>
-          <div class="dialog-actions theme-wallpaper-actions"><button id="clearThemeWallpaper" class="button secondary" type="button" data-en="Remove wallpaper" data-tr="Duvar kâğıdını kaldır">Remove wallpaper</button><span id="themeWallpaperStatus" class="fine-print" data-en="No custom wallpaper selected." data-tr="Özel duvar kâğıdı seçilmedi.">No custom wallpaper selected.</span></div>
-        </div>
-      </section>
-      <section class="settings-section">
-        <h3 class="settings-section-title" data-en="Notifications" data-tr="Bildirimler">Notifications</h3>
-        <div class="settings-section-content">
-          <p class="muted small-copy" data-en="GhostChat can show Windows notifications for friend requests, calls, and messages while it is running." data-tr="GhostChat çalışırken arkadaşlık istekleri, aramalar ve mesajlar için Windows bildirimi gösterebilir.">GhostChat can show Windows notifications for friend requests, calls, and messages while it is running.</p>
-          <label class="setting-row"><span data-en="Windows notifications" data-tr="Windows bildirimleri">Windows notifications</span><input id="desktopNotificationsEnabled" type="checkbox" checked></label>
-          <div class="dialog-actions"><button id="testDesktopNotification" class="button secondary" type="button" data-en="Send test notification" data-tr="Test bildirimi gönder">Send test notification</button></div>
-        </div>
-      </section>
-      <section class="settings-section">
-        <h3 class="settings-section-title" data-en="Desktop behavior" data-tr="Masaüstü davranışı">Desktop behavior</h3>
-        <div class="settings-section-content">
-          <p class="muted small-copy" data-en="Start GhostChat after you sign in to Windows. Closing the window keeps GhostChat in the system tray." data-tr="Windows oturumu açıldığında GhostChat başlasın. Pencereyi kapatınca GhostChat sistem tepsisinde çalışmaya devam eder.">Start GhostChat after you sign in to Windows. Closing the window keeps GhostChat in the system tray.</p>
-          <label class="setting-row"><span data-en="Start with Windows" data-tr="Windows ile başlat">Start with Windows</span><input id="startWithWindows" type="checkbox"></label>
-        </div>
-      </section>
-      <section class="settings-section">
-        <h3 class="settings-section-title" data-en="Voice and screen sharing" data-tr="Sesli sohbet ve ekran paylaşımı">Voice and screen sharing</h3>
-        <div class="settings-section-content">
-          <p class="muted small-copy" data-en="Direct P2P voice is enabled. Your audio goes straight to the other person without GhostChat's noise, echo, or level filters. The other caller can see your network address. Calls can still be joined muted if no microphone is available." data-tr="Doğrudan P2P ses açık. Sesin GhostChat’in gürültü, yankı ve seviye filtreleri olmadan doğrudan karşı tarafa gider. Karşı taraf ağ adresini görebilir. Mikrofon olmasa da sessiz katılabilirsin.">Direct P2P voice is enabled. Your audio goes straight to the other person without GhostChat's noise, echo, or level filters. The other caller can see your network address. Calls can still be joined muted if no microphone is available.</p>
-          <label><span data-en="Microphone" data-tr="Mikrofon">Microphone</span><select id="voiceMicSelect"><option value="" data-en="System default" data-tr="Sistem varsayılanı">System default</option></select></label>
-          <label><span data-en="Speaker" data-tr="Hoparlör">Speaker</span><select id="voiceSpeakerSelect"><option value="" data-en="System default" data-tr="Sistem varsayılanı">System default</option></select></label>
-          <div class="dialog-actions"><button id="refreshAudioDevices" class="button secondary" type="button" data-en="Refresh audio devices" data-tr="Ses aygıtlarını yenile">Refresh audio devices</button></div>
-          <div class="voice-mic-test">
-            <div class="voice-mic-test-heading"><strong data-en="Microphone input" data-tr="Mikrofon girişi">Microphone input</strong><span id="voiceMicLevelLabel">0%</span></div>
-            <div id="voiceMicLevelMeter" class="voice-mic-level-meter" role="meter" aria-label="Microphone input level" data-en-label="Microphone input level" data-tr-label="Mikrofon giriş seviyesi" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span id="voiceMicLevelFill"></span></div>
-            <div class="voice-mic-test-heading"><strong data-en="Outgoing audio" data-tr="Karşıya gönderilecek ses">Outgoing audio</strong><span id="voiceOutputLevelLabel">0%</span></div>
-            <div id="voiceOutputLevelMeter" class="voice-mic-level-meter" role="meter" aria-label="Outgoing audio level" data-en-label="Outgoing audio level" data-tr-label="Gönderilecek ses seviyesi" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span id="voiceOutputLevelFill"></span></div>
-            <p id="voiceMicTestStatus" class="fine-print" aria-live="polite" data-en="Press test and speak into your microphone." data-tr="Testi başlatıp mikrofona konuş.">Press test and speak into your microphone.</p>
-            <button id="voiceMicTestButton" class="button secondary" type="button" aria-pressed="false" data-en="Test microphone" data-tr="Mikrofonu dene">Test microphone</button>
-            <div class="dialog-actions">
-              <button id="voiceRecordSample" class="button secondary" type="button" disabled data-en="Record 6-second comparison" data-tr="6 saniyelik karşılaştırma kaydet">Record 6-second comparison</button>
-              <button id="voicePlayBefore" class="button secondary" type="button" disabled data-en="Before filter" data-tr="Filtre öncesini dinle">Before filter</button>
-              <button id="voicePlayAfter" class="button secondary" type="button" disabled data-en="After filter" data-tr="Filtre sonrasını dinle">After filter</button>
-            </div>
-            <audio id="voiceTestBefore" class="hidden"></audio><audio id="voiceTestAfter" class="hidden"></audio>
-            <p class="fine-print" data-en="Echo cancellation is already applied to the input. This comparison measures the additional noise filter. Headphones recommended." data-tr="Girişte yankı engelleme zaten uygulanır. Karşılaştırma ek gürültü filtresinin etkisini gösterir. Kulaklık önerilir.">Echo cancellation is already applied to the input. This comparison measures the additional noise filter. Headphones recommended.</p>
-          </div>
-          <label class="setting-row"><span data-en="Echo cancellation" data-tr="Yankı engelleme">Echo cancellation</span><input id="voiceEchoCancellation" type="checkbox" disabled></label>
-          <label class="setting-row"><span><strong data-en="Noise suppression" data-tr="Gürültü azaltma">Noise suppression</strong><small data-en="Off in direct P2P mode." data-tr="Doğrudan P2P modunda kapalı.">Off in direct P2P mode.</small></span><input id="voiceNoiseSuppression" type="checkbox" disabled></label>
-          <label class="setting-row"><span><strong data-en="Noise filter" data-tr="Gürültü filtresi">Noise filter</strong><small data-en="Off in direct P2P mode." data-tr="Doğrudan P2P modunda kapalı.">Off in direct P2P mode.</small></span><select id="voiceNoiseEngine" aria-label="Noise filter" disabled><option value="rnnoise" data-en="Off" data-tr="Kapalı">Off</option></select></label>
-          <label class="setting-row"><span data-en="Automatic microphone gain" data-tr="Otomatik mikrofon seviyesi">Automatic microphone gain</span><input id="voiceAutoGain" type="checkbox" disabled></label>
-          <label class="setting-row nvidia-broadcast-row"><span><strong>NVIDIA Broadcast AI</strong><small data-en="Off in direct P2P mode." data-tr="Doğrudan P2P modunda kapalı.">Off in direct P2P mode.</small></span><input id="voiceNvidiaBroadcast" type="checkbox" disabled></label>
-          <p id="voiceNvidiaBroadcastStatus" class="fine-print" aria-live="polite"></p>
-          <p id="voiceProcessingStatus" class="fine-print" aria-live="polite" data-en="Processing is checked when a call starts." data-tr="İşleme durumu arama başlayınca doğrulanır.">Processing is checked when a call starts.</p>
-          <label class="setting-row"><span><strong data-en="Push to talk" data-tr="Bas-konuş">Push to talk</strong><small id="voicePushToTalkHint">Hold Space to speak.</small></span><input id="voicePushToTalk" type="checkbox"></label>
-          <div class="setting-row"><span><strong id="voicePushToTalkKeyName" data-en="Push-to-talk key" data-tr="Bas-konuş tuşu">Push-to-talk key</strong><small data-en="Click the button, then press a key. Escape cancels." data-tr="Düğmeye tıkla, ardından bir tuşa bas. Esc iptal eder.">Click the button, then press a key. Escape cancels.</small></span><button id="voicePushToTalkKey" class="button secondary" type="button" aria-pressed="false" aria-labelledby="voicePushToTalkKeyName voicePushToTalkKey">Space</button></div>
-          <label class="setting-row"><span><strong data-en="Direct P2P voice" data-tr="Doğrudan P2P ses">Direct P2P voice</strong><small data-en="Off: calls go through the GhostChat server and your address stays hidden. On: calls connect directly and the other person can see your network address." data-tr="Kapalı: aramalar GhostChat sunucusundan geçer, adresin gizli kalır. Açık: aramalar doğrudan bağlanır, karşı taraf ağ adresini görebilir.">Off: calls go through the GhostChat server.</small></span><input id="voiceDirectP2P" type="checkbox"></label>
-          <label class="setting-row"><span data-en="Share system audio with screen" data-tr="Ekranla sistem sesini paylaş">Share system audio with screen</span><input id="voiceShareAudio" type="checkbox"></label>
-          <label><span data-en="GhostShare quality" data-tr="GhostShare kalitesi">GhostShare quality</span><select id="voiceShareQuality"><option value="balanced" data-en="Balanced (recommended)" data-tr="Dengeli (önerilen)">Balanced (recommended)</option><option value="detail" data-en="Sharp text and desktop" data-tr="Net metin ve masaüstü">Sharp text and desktop</option><option value="motion" data-en="Smooth motion" data-tr="Akıcı hareket">Smooth motion</option><option value="saver" data-en="Data saver" data-tr="Veri tasarrufu">Data saver</option></select></label>
-          <label class="setting-row"><span><strong data-en="Direct P2P voice" data-tr="Doğrudan P2P ses">Direct P2P voice</strong><small data-en="Always on. The other caller can see your network address." data-tr="Her zaman açık. Karşı taraf ağ adresini görebilir.">Always on. The other caller can see your network address.</small></span><input id="voiceRelayOnly" type="checkbox" checked disabled></label>
-          <label><span data-en="Remote call volume" data-tr="Karşı tarafın sesi">Remote call volume</span><input id="voiceVolume" type="range" min="0" max="100" value="100"></label>
-          <p id="voiceNetworkStatus" class="fine-print">Checking voice relay support…</p>
-          <p id="groupVoiceNetworkStatus" class="fine-print">Group voice status is being checked.</p>
-          <div class="dialog-actions"><button id="saveSettings" class="button primary" type="button" data-en="Save settings" data-tr="Ayarları kaydet">Save settings</button></div>
-        </div>
-      </section>
-      <section class="settings-section">
-        <h3 class="settings-section-title" data-en="Updates" data-tr="Güncellemeler">Updates</h3>
-        <div class="settings-section-content">
-          <p id="updateStatus" class="muted small-copy" data-en="Updates are checked automatically." data-tr="Güncellemeler otomatik kontrol edilir.">Updates are checked automatically.</p>
-          <p id="updateNotes" class="muted small-copy hidden"></p>
-          <label class="setting-row"><span data-en="Get beta updates" data-tr="Beta güncellemeleri al">Get beta updates</span><input id="betaUpdatesEnabled" type="checkbox"></label>
-          <p class="muted small-copy" data-en="Beta builds arrive before everyone else gets them and may have more bugs. The change applies at the next update check." data-tr="Beta sürümleri herkesten önce gelir ve daha fazla hata içerebilir. Değişiklik bir sonraki güncelleme kontrolünde geçerli olur.">Beta builds arrive before everyone else gets them and may have more bugs. The change applies at the next update check.</p>
-          <div class="dialog-actions update-actions"><button id="checkUpdates" class="button secondary" type="button" data-en="Check now" data-tr="Şimdi kontrol et">Check now</button><button id="installUpdate" class="button primary hidden" data-en="Install and restart" data-tr="Yükle ve yeniden başlat">Install and restart</button></div>
-        </div>
-      </section>
-      <section class="settings-section">
-        <h3 class="settings-section-title" data-en="Privacy and data" data-tr="Gizlilik ve veriler">Privacy and data</h3>
-        <div class="settings-section-content">
-          <p class="muted small-copy" data-en="Messages in chats without MLS encryption and older messages or attachments stay readable by the selected server. New text and files in verified MLS chats are encrypted on your devices. The server can still see participants and traffic size." data-tr="MLS şifrelemesi olmayan sohbetlerdeki mesajlar ve eski mesajlar ya da dosyalar seçili sunucu tarafından okunabilir. Doğrulanmış MLS sohbetlerinde yeni mesajlar ve dosyalar cihazlarında şifrelenir. Sunucu yine de katılımcıları ve veri miktarını görür.">Messages in chats without MLS encryption and older messages or attachments stay readable by the selected server. New text and files in verified MLS chats are encrypted on your devices. The server can still see participants and traffic size.</p>
-          <div id="recoverySettingsPanel" class="recovery-settings">
-            <h4 data-en="Recovery key" data-tr="Kurtarma anahtarı">Recovery key</h4>
-            <p id="settingsRecoveryStatus" class="muted small-copy" aria-live="polite"></p>
-            <button id="showSettingsRecoveryKey" class="button secondary hidden" type="button" data-en="Show recovery key" data-tr="Kurtarma anahtarını göster">Show recovery key</button>
-            <textarea id="settingsRecoveryValue" class="settings-recovery-value hidden" rows="2" readonly spellcheck="false" aria-label="Recovery key" data-en-label="Recovery key" data-tr-label="Kurtarma anahtarı"></textarea>
-            <div id="settingsRecoveryTools" class="dialog-actions recovery-key-actions hidden">
-              <button id="copySettingsRecoveryKey" class="button secondary" type="button" data-en="Copy key" data-tr="Anahtarı kopyala">Copy key</button>
-              <button id="downloadSettingsRecoveryKey" class="button secondary" type="button" data-en="Save backup" data-tr="Yedek kaydet">Save backup</button>
-            </div>
-            <button id="generateRecoveryKey" class="button secondary" type="button" data-en="Generate replacement key" data-tr="Yeni kurtarma anahtarı oluştur">Generate replacement key</button>
-            <p class="fine-print" data-en="Creating a replacement immediately invalidates your previous recovery key. Keep the new key somewhere safe; anyone who has it can recover your account." data-tr="Yeni anahtar oluşturmak eski kurtarma anahtarını hemen geçersiz kılar. Yeni anahtarı güvenli yerde sakla; anahtara sahip olan herkes hesabını kurtarabilir.">Creating a replacement immediately invalidates your previous recovery key. Keep the new key somewhere safe; anyone who has it can recover your account.</p>
-          </div>
-          <div class="recovery-settings">
-            <h4 data-en="Signed-in sessions" data-tr="Açık oturumlar">Signed-in sessions</h4>
-            <p class="muted small-copy" data-en="Sign out every other GhostChat session. This device stays signed in." data-tr="Diğer tüm GhostChat oturumlarını kapat. Bu cihaz açık kalır.">Sign out every other GhostChat session. This device stays signed in.</p>
-            <button id="revokeOtherSessions" class="button secondary" type="button" data-en="Sign out other sessions" data-tr="Diğer oturumları kapat">Sign out other sessions</button>
-          </div>
-          <button id="exportSettings" class="button secondary" type="button" data-en="Export preferences" data-tr="Tercihleri dışa aktar">Export preferences</button><button id="exportAccount" class="button secondary" type="button" data-en="Download account data" data-tr="Hesap verilerini indir">Download account data</button><button id="deleteAccount" class="button danger" type="button" data-en="Delete account and data" data-tr="Hesabı ve verileri sil">Delete account and data</button>
-        </div>
-      </section>
-    </div>
-  </dialog>
-
-  <dialog id="ghostShareSetupDialog" class="dialog" aria-labelledby="ghostShareSetupTitle"><form method="dialog" class="dialog-top"><h2 id="ghostShareSetupTitle">GhostShare</h2><button class="icon-button" aria-label="Close">×</button></form><div class="dialog-body"><p class="small-copy" data-en="Choose quality, then select a window or display in the Windows picker." data-tr="Kaliteyi belirle, ardından Windows seçicisinden bir pencere veya ekran seç.">Choose quality, then select a window or display in the Windows picker.</p><label><span data-en="Quality" data-tr="Kalite">Quality</span><select id="ghostShareQuality"><option value="balanced" data-en="Balanced (720p)" data-tr="Dengeli (720p)">Balanced (720p)</option><option value="detail" data-en="Sharp text (1080p)" data-tr="Net metin (1080p)">Sharp text (1080p)</option><option value="motion" data-en="Smooth motion" data-tr="Akıcı hareket">Smooth motion</option><option value="saver" data-en="Data saver (540p)" data-tr="Veri tasarrufu (540p)">Data saver (540p)</option></select></label><label class="check-row"><input id="ghostShareAudio" type="checkbox"><span data-en="Share system sound when supported" data-tr="Desteklendiğinde sistem sesini paylaş">Share system sound when supported</span></label><button id="ghostShareStart" class="button primary" type="button" data-en="Choose window / display" data-tr="Pencere / ekran seç">Choose window / display</button></div></dialog>
-
-  <dialog id="screenViewerDialog" class="dialog screen-viewer-dialog" aria-labelledby="screenViewerTitle"><form method="dialog" class="dialog-top"><h2 id="screenViewerTitle" data-en="Live screen share" data-tr="Canlı ekran paylaşımı">Live screen share</h2><button class="icon-button" aria-label="Close" data-en-title="Close" data-tr-title="Kapat">×</button></form><video id="screenViewerVideo" autoplay playsinline muted></video><p class="fine-print" data-en="Press Escape to return to chat." data-tr="Sohbete dönmek için Escape tuşuna bas.">Press Escape to return to chat.</p></dialog>
-
-  <dialog id="quickProfileDialog" class="dialog quick-profile-dialog" aria-labelledby="quickProfileTitle">
-    <form method="dialog" class="dialog-top"><div><h2 id="quickProfileTitle" data-en="Quick profile" data-tr="Hızlı profil">Quick profile</h2></div><button class="icon-button" aria-label="Close" data-en-title="Close" data-tr-title="Kapat">×</button></form>
-    <div class="dialog-body"><label class="avatar-upload-row" for="quickProfileAvatar"><span id="quickProfileAvatarPreview" class="mini-avatar avatar-preview">G</span><span class="avatar-upload-copy"><strong data-en="Profile picture" data-tr="Profil fotoğrafı">Profile picture</strong><small data-en="Choose a new photo" data-tr="Yeni fotoğraf seç">Choose a new photo</small></span><span class="button secondary avatar-choose" data-en="Choose" data-tr="Seç">Choose</span><input id="quickProfileAvatar" class="visually-hidden" type="file" accept="image/jpeg,image/png,image/gif,image/webp"></label><label><span data-en="Display name" data-tr="Görünen ad">Display name</span><input id="quickProfileName" maxlength="32"></label><label><span data-en="Username" data-tr="Kullanıcı adı">Username</span><input id="quickProfileUsername" maxlength="24" autocomplete="off" autocapitalize="off" spellcheck="false"></label><label class="setting-row"><span data-en="Activity" data-tr="Aktiflik">Activity</span><select id="quickPresenceMode"><option value="online" data-en="Online" data-tr="Aktif">Online</option><option value="invisible" data-en="Invisible" data-tr="Görünmez">Invisible</option><option value="dnd" data-en="Do not disturb" data-tr="Rahatsız etme">Do not disturb</option></select></label><div class="dialog-actions"><button id="quickProfileMore" class="button secondary" type="button" data-en="All settings" data-tr="Tüm ayarlar">All settings</button><button id="quickProfileSave" class="button primary" type="button" data-en="Save profile" data-tr="Profili kaydet">Save profile</button></div></div>
-  </dialog>
-
-  <dialog id="appDecisionDialog" class="dialog app-decision-dialog" aria-labelledby="appDecisionTitle">
-    <form method="dialog" class="dialog-top"><div><h2 id="appDecisionTitle">Continue?</h2></div><button id="appDecisionClose" class="icon-button" type="button" aria-label="Close" data-en-title="Close" data-tr-title="Kapat">×</button></form>
-    <div class="dialog-body"><p id="appDecisionMessage" class="small-copy"></p><label id="appDecisionInputRow" class="hidden"><span id="appDecisionInputLabel"></span><input id="appDecisionInput" autocomplete="off"></label><div class="dialog-actions"><button id="appDecisionCancel" class="button secondary" type="button" data-en="Cancel" data-tr="Vazgeç">Cancel</button><button id="appDecisionConfirm" class="button primary" type="button" data-en="Continue" data-tr="Devam et">Continue</button></div></div>
-  </dialog>
-
-  <script src="vendor/livekit-client.umd.js"></script>
-  <script src="ghost-share-client.js"></script>
-  <script src="audio-engine.js"></script>
-  <script src="server-media-client.js"></script>
-  <script src="voice-client.js"></script>
-  <script src="group-voice-client.js"></script>
-  <script src="call-ringtone.js"></script>
-  <script src="watch-party.js"></script>
-  <script src="main.js"></script>
-  <script src="desktop-controls.js"></script>
-</body>
+    <div id="settings-root"></div>
+    <div id="modal-root"></div>
+    <div id="toasts" class="toasts"></div>
+  </body>
 </html>
