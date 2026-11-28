@@ -74,7 +74,7 @@ test('every ui module imports only local modules; text.js and session.js import 
       assert.ok(fs.existsSync(path.join(ui, m[1])), `${file}: ${m[1]} exists`);
     }
   }
-  for (const file of ['text.js', 'session.js']) assert.doesNotMatch(read(file), /^\s*import\b/m, `${file} imports nothing`);
+  for (const file of ['text.js', 'session.js', 'updates.js']) assert.doesNotMatch(read(file), /^\s*import\b/m, `${file} imports nothing`);
 });
 
 test('the CSP allows upload images and media and no inline script', () => {
@@ -430,6 +430,62 @@ test('mergeUsers adds and replaces by id', async () => {
   mergeUsers(map, undefined);
   mergeUsers(map, [null]);
   assert.equal(map.size, 3);
+});
+
+// ---------- updates.js ----------
+test('updateChannel is beta only when ghostchat.update.beta is "true"', async () => {
+  const { updateChannel } = await importCopy('updates.js');
+  const storage = fakeStorage();
+  assert.equal(updateChannel(storage), 'stable', 'missing value');
+  storage.setItem('ghostchat.update.beta', 'true');
+  assert.equal(updateChannel(storage), 'beta');
+  storage.setItem('ghostchat.update.beta', 'false');
+  assert.equal(updateChannel(storage), 'stable');
+  storage.setItem('ghostchat.update.beta', 'TRUE');
+  assert.equal(updateChannel(storage), 'stable', 'only the exact string');
+  assert.equal(updateChannel({ getItem() { throw new Error('blocked'); } }), 'stable', 'unreadable storage');
+  assert.equal(updateChannel(null), 'stable');
+});
+
+test('gateAction installs only for {configured: true, available: true}', async () => {
+  const { gateAction } = await importCopy('updates.js');
+  assert.equal(gateAction({ configured: true, available: true, version: '6.0.1' }), 'install');
+  assert.equal(gateAction({ configured: true, available: true }), 'install');
+  assert.equal(gateAction({ available: false }), 'continue');
+  assert.equal(gateAction({ configured: true, available: false }), 'continue');
+  assert.equal(gateAction({ configured: false, available: true }), 'continue');
+  assert.equal(gateAction({ available: true }), 'continue');
+  assert.equal(gateAction(new Error('network')), 'continue');
+  assert.equal(gateAction('Invalid update feed URL'), 'continue');
+  assert.equal(gateAction(null), 'continue');
+  assert.equal(gateAction(undefined), 'continue');
+});
+
+test('updateErrorText maps shell and updater errors to Turkish', async () => {
+  const { updateErrorText } = await importCopy('updates.js');
+  assert.equal(updateErrorText('Daha yeni bir sürüm yayımlandı. Güncellemeleri yeniden denetle.'), 'Daha yeni bir sürüm yayımlandı. Güncellemeleri yeniden denetle.');
+  assert.equal(updateErrorText('Şu an yüklenecek bir güncelleme yok.'), 'Şu an yüklenecek bir güncelleme yok.');
+  assert.equal(updateErrorText('error sending request for url (https://x)'), 'Güncelleme yapılamadı. İnternet bağlantını denetleyip tekrar dene.');
+  assert.equal(updateErrorText(new Error('boom')), 'Güncelleme yapılamadı. İnternet bağlantını denetleyip tekrar dene.');
+  assert.equal(updateErrorText(undefined), 'Güncelleme yapılamadı. İnternet bağlantını denetleyip tekrar dene.');
+});
+
+test('the settings and update code only looks up ids index.html defines, in Turkish, desktop-only parts gated', () => {
+  const html = read('index.html');
+  const main = read('main.js');
+  for (const id of ['update-gate', 'update-gate-title', 'update-gate-text', 'update-gate-bar', 'update-gate-retry', 'update-banner']) {
+    assert.ok(html.includes(`id="${id}"`), `index.html defines #${id}`);
+    assert.ok(main.includes(`#${id}`), `main.js uses #${id}`);
+  }
+  for (const text of ['Güncelleme gerekli', 'indiriliyor…', 'Tekrar dene', 'Güncellemeler denetlenemedi. İnternete bağlanınca tekrar dene.', 'Yeni sürüm hazır: ', 'Şimdi güncelle',
+    'Sunucu adresi', 'Hesabım', 'Başka bilgisayarda aç', 'Kopyala', 'Yeni anahtar oluştur', 'Güncellemeler', 'Denetle', 'Beta güncellemeleri', 'Başlangıçta aç', 'Çıkış']) {
+    assert.ok(main.includes(text) || html.includes(text), `text present: ${text}`);
+  }
+  for (const call of ['check_for_update', 'install_update', 'get_start_at_login', 'set_start_at_login', 'ghostchat:update-progress', '/api/me/recovery-key', '/api/logout']) assert.ok(main.includes(call), `main.js uses ${call}`);
+  assert.doesNotMatch(main, /innerHTML|insertAdjacentHTML|outerHTML/);
+  assert.match(main, /import \{[^}]*updateChannel[^}]*gateAction[^}]*\} from '\.\/updates\.js'|import \{[^}]*gateAction[^}]*updateChannel[^}]*\} from '\.\/updates\.js'/);
+  // the mandatory gate runs before the session starts, only on the desktop
+  assert.match(main, /if \(isTauri\) await updateGate\(\);\s*\n\s*boot\(\);/);
 });
 
 (async () => {

@@ -614,3 +614,18 @@ select { color: var(--text); }
 .popover { z-index: 111; }
 .toasts { z-index: 120; }
 .tip { z-index: 121; }
+
+/* Güncelleme: zorunlu ekran açılış ekranının (100) üstünde, pencerelerin (110) altında. */
+.update-gate { position: fixed; inset: 0; z-index: 105; background: var(--bg-0); display: grid; place-content: center; justify-items: center; gap: 14px; padding: 24px; text-align: center; }
+.update-gate h2 { margin: 6px 0 0; font-size: 22px; }
+.update-gate p { margin: 0; color: var(--muted); max-width: 420px; font-size: 14px; }
+.u-progress { width: 280px; height: 8px; border: 0; border-radius: 4px; overflow: hidden; background: var(--bg-3); accent-color: var(--accent); }
+.u-progress::-webkit-progress-bar { background: var(--bg-3); }
+.u-progress::-webkit-progress-value { background: var(--accent); transition: width .2s; }
+.update-banner { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); z-index: 90; display: flex; align-items: center; gap: 12px; max-width: calc(100% - 32px);
+  background: var(--bg-3); border: 1px solid var(--line); border-left: 3px solid var(--ok); border-radius: 10px; padding: 10px 12px 10px 14px; box-shadow: 0 12px 36px rgba(0,0,0,.4); font-size: 14px; }
+.update-banner .u-progress { width: 120px; }
+.key-box { display: flex; gap: 8px; align-items: center; }
+.key-box input { flex: 1; font-family: ui-monospace, Consolas, monospace; font-size: 13px; }
+.s-status { color: var(--muted); font-size: 13px; margin: 0; }
+.s-status.bad { color: var(--danger); }

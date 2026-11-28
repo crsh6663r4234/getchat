@@ -5,6 +5,7 @@ import { sounds, setSoundsEnabled } from './sounds.js';
 import { openEmojiPicker, QUICK } from './emoji.js';
 import { renderMarkdown, isJumbo } from './markdown.js';
 import { plainText, nameKey, mentionsName } from './text.js';
+import { BETA_KEY, updateChannel, gateAction, updateErrorText } from './updates.js';
 import { LOCAL_SENTINEL, SERVER_KEY, chooseServer, createSessionStore, startSession, mergeUsers } from './session.js';
 
 const isTauri = !!window.__TAURI__;
@@ -985,6 +986,19 @@ function customStatusDialog() {
 }
 
 // ================= Ayarlar =================
+// Anahtar gibi çalışan düğme. onChange false dönerse ya da atarsa değer geri alınır.
+function toggleSwitch(on, onChange, { disabled = false } = {}) {
+  const sync = () => { b.classList.toggle('on', on); b.setAttribute('aria-checked', String(on)); };
+  const b = h('button', { class: 'toggle' + (on ? ' on' : ''), type: 'button', role: 'switch', 'aria-checked': String(on), disabled,
+    onclick: async () => {
+      on = !on; sync();
+      let ok; try { ok = await onChange(on); } catch { ok = false; }
+      if (ok === false) { on = !on; sync(); }
+    } });
+  return b;
+}
+const settingRow = (title, hint, control) => h('div', { class: 's-row' }, h('div', { class: 's-text' }, h('b', {}, title), hint ? h('small', {}, hint) : null), control);
+
 function openSettings(section = 'profile') {
   const root = $('#settings-root');
   const body = h('div', { class: 's-body' });
@@ -1014,24 +1028,189 @@ function openSettings(section = 'profile') {
             h('div', {}, h('button', { class: 'btn primary', type: 'button', onclick: () => { send({ type: 'updateProfile', color, avatar: pic.value, about: about.value }); toast('Profil kaydedildi.', 'ok'); } }, 'Değişiklikleri kaydet'))),
           h('div', { class: 'field' }, h('span', {}, 'Önizleme'), preview)));
     },
-    notify: () => {
-      const toggle = (on, onChange) => { const b = h('button', { class: 'toggle' + (on ? ' on' : ''), type: 'button', onclick: () => { on = !on; b.classList.toggle('on', on); onChange(on); } }); return b; };
-      return h('div', { class: 's-section' }, h('h2', {}, 'Bildirimler'),
+    sound: () => h('div', { class: 's-section' }, h('h2', {}, 'Ses'),
+      h('div', { class: 's-card' }, settingRow('Sesler', 'Mesaj ve arkadaşlık sesleri.',
+        toggleSwitch(S.prefs.sounds, (v) => { S.prefs.sounds = v; setSoundsEnabled(v); savePrefs(); if (v) sounds.message(); })))),
+    notify: () => h('div', { class: 's-section' }, h('h2', {}, 'Bildirimler'),
+      h('div', { class: 's-card' }, settingRow('Masaüstü bildirimleri', 'Pencere arka plandayken yeni mesajları bildir.',
+        toggleSwitch(S.prefs.notify, async (v) => {
+          if (v && !isTauri && 'Notification' in window && Notification.permission !== 'granted') { const p = await Notification.requestPermission().catch(() => 'denied'); if (p !== 'granted') toast('Bildirim izni verilmedi.'); }
+          S.prefs.notify = v; savePrefs();
+        }))),
+      h('div', { class: 's-card' }, h('div', { class: 's-row' }, h('div', { class: 's-text' }, h('b', {}, 'Kısayollar'), h('small', {}, 'Ctrl+K hızlı geçiş · Yukarı ok son mesajını düzenle · Esc yanıtı/düzenlemeyi iptal et · Shift+Enter yeni satır'))))),
+    server: () => h('div', { class: 's-section' }, h('h2', {}, 'Sunucu adresi'),
+      h('div', { class: 's-card' }, settingRow('Bağlı sunucu', hostLabel(),
+        h('button', { class: 'btn small', type: 'button', onclick: () => openServerDialog({ onApply: close }) }, 'Değiştir')))),
+    account: () => {
+      const keyInput = h('input', { type: 'text', readonly: true, value: S.recoveryKey, placeholder: 'Bu bilgisayarda kayıtlı anahtar yok.', spellcheck: 'false', 'aria-label': 'Anahtarın' });
+      const copy = h('button', { class: 'btn small', type: 'button', disabled: !S.recoveryKey,
+        onclick: () => navigator.clipboard.writeText(S.recoveryKey).then(() => toast('Kopyalandı.', 'ok')).catch(() => { keyInput.select(); toast('Kopyalanamadı. Anahtarı elle seçip kopyala.'); }) }, 'Kopyala');
+      const rotate = h('button', { class: 'btn small danger', type: 'button', onclick: async () => {
+        if (!await confirmBox('Yeni anahtar oluştur', 'Eski anahtarın çalışmaz olur. Başka bilgisayarlarda yeni anahtarla girmen gerekir.', 'Oluştur')) return;
+        rotate.disabled = true;
+        try {
+          const r = await api('/api/me/recovery-key', { method: 'POST', token: S.token });
+          S.recoveryKey = r.recoveryKey; // sunucuda döndü: kaydedilemese de ekranda dursun
+          if (root.contains(body) && navBtns.account.classList.contains('active')) go('account');
+          try { await sessions.saveKey(S.base, r.recoveryKey); toast('Yeni anahtar kaydedildi.', 'ok'); }
+          catch (x) { toast(x.message + ' Yeni anahtarını kopyalayıp bir yere kaydet.'); }
+        } catch (x) { toast(errorText(x)); rotate.disabled = false; }
+      } }, 'Yeni anahtar oluştur');
+      return h('div', { class: 's-section' }, h('h2', {}, 'Hesabım'),
+        h('div', { class: 's-card' }, h('div', { class: 's-text' }, h('b', {}, 'Başka bilgisayarda aç'), h('small', {}, 'Bu anahtarla başka bir bilgisayarda hesabına girersin. Kimseyle paylaşma.')),
+          h('div', { class: 'key-box' }, keyInput, copy)),
+        h('div', { class: 's-card' }, settingRow('Yeni anahtar oluştur', 'Eski anahtar çalışmaz olur; açık oturumların devam eder.', rotate)));
+    },
+    updates: () => {
+      const status = h('p', { class: 's-status' });
+      const action = h('div', { style: 'display:flex;gap:10px;align-items:center;flex-wrap:wrap' });
+      const bar = h('progress', { class: 'u-progress hidden', max: 100, value: U.percent });
+      const versionEl = h('small', {}, U.current ? 'Sürüm ' + U.current : '');
+      if (!U.current) loadCurrentVersion().then((v) => { if (v) versionEl.textContent = 'Sürüm ' + v; });
+      const say = (text, bad) => { status.textContent = text; status.classList.toggle('bad', !!bad); };
+      const check = h('button', { class: 'btn small', type: 'button' }, 'Denetle');
+      const offer = (update) => {
+        say('Yeni sürüm hazır: ' + update.version);
+        const install = h('button', { class: 'btn primary small', type: 'button', onclick: async () => {
+          if (U.installing) return;
+          install.disabled = true; check.disabled = true; bar.classList.remove('hidden');
+          say(`Muhabbet ${update.version} indiriliyor…`);
+          const msg = await runInstall(update.version, update.channel);
+          bar.classList.add('hidden'); install.disabled = false; check.disabled = false;
+          say(msg, true);
+        } }, 'Şimdi güncelle');
+        fill(action, install);
+      };
+      check.addEventListener('click', async () => {
+        check.disabled = true; fill(action); say('Denetleniyor…');
+        const r = await checkUpdate();
+        check.disabled = false;
+        if (r.error) say(CHECK_FAILED, true);
+        else if (r.update) offer(r.update);
+        else say('Muhabbet güncel.');
+      });
+      if (U.pending) offer(U.pending);
+      return h('div', { class: 's-section' }, h('h2', {}, 'Güncellemeler'),
         h('div', { class: 's-card' },
-          h('div', { class: 's-row' }, h('div', { class: 's-text' }, h('b', {}, 'Sesler'), h('small', {}, 'Mesaj ve arkadaşlık sesleri.')), toggle(S.prefs.sounds, (v) => { S.prefs.sounds = v; setSoundsEnabled(v); savePrefs(); if (v) sounds.message(); })),
-          h('div', { class: 's-row' }, h('div', { class: 's-text' }, h('b', {}, 'Masaüstü bildirimleri'), h('small', {}, 'Pencere arka plandayken yeni mesajları bildir.')),
-            toggle(S.prefs.notify, async (v) => { if (v && !isTauri && 'Notification' in window && Notification.permission !== 'granted') { const p = await Notification.requestPermission().catch(() => 'denied'); if (p !== 'granted') toast('Bildirim izni verilmedi.'); } S.prefs.notify = v; savePrefs(); }))),
-        h('div', { class: 's-card' }, h('div', { class: 's-row' }, h('div', { class: 's-text' }, h('b', {}, 'Kısayollar'), h('small', {}, 'Ctrl+K hızlı geçiş · Yukarı ok son mesajını düzenle · Esc yanıtı/düzenlemeyi iptal et · Shift+Enter yeni satır')))));
+          settingRow('Muhabbet', null, check), versionEl, action, bar, status,
+          settingRow('Beta güncellemeleri', 'Denenmemiş sürümleri de al. Kararsız olabilir.',
+            toggleSwitch(channel() === 'beta', (on) => {
+              try { localStorage.setItem(BETA_KEY, on ? 'true' : 'false'); } catch { toast('Ayar kaydedilemedi.'); return false; }
+              U.pending = null; hideBanner(); fill(action); say('');
+              toast(on ? 'Beta güncellemeleri açık. Yeni sürüm için Denetle\'ye bas.' : 'Beta güncellemeleri kapalı.', 'info');
+              return true;
+            }))));
+    },
+    startup: () => {
+      const slot = h('div', {}, toggleSwitch(false, () => true, { disabled: true }));
+      const status = h('p', { class: 's-status' });
+      invoke('get_start_at_login').then((on) => { if (slot.isConnected) fill(slot, toggleSwitch(!!on, async (v) => {
+        try { await invoke('set_start_at_login', { enabled: v }); return true; }
+        catch (err) { console.warn('set_start_at_login', err); toast('Başlangıç ayarı değiştirilemedi.'); return false; }
+      })); }).catch((err) => { console.warn('get_start_at_login', err); status.textContent = 'Başlangıç ayarı okunamadı.'; status.classList.add('bad'); });
+      return h('div', { class: 's-section' }, h('h2', {}, 'Başlangıçta aç'),
+        h('div', { class: 's-card' }, settingRow('Başlangıçta aç', 'Bilgisayar açılınca Muhabbet kendiliğinden başlasın.', slot), status));
     },
   };
   const navBtn = (k, label) => (navBtns[k] = h('button', { type: 'button', onclick: () => go(k) }, label));
+  // Sunucu adresi, güncellemeler ve başlangıçta açma yalnızca masaüstünde vardır.
   fill(root, h('div', { class: 'settings' },
-    h('div', { class: 's-nav' }, h('div', {}, h('h5', {}, 'Kullanıcı ayarları'), navBtn('profile', 'Profilim'), navBtn('notify', 'Bildirimler ve kısayollar'),
-      h('div', { class: 'sep' }), h('button', { type: 'button', class: 'danger', onclick: async () => { if (await confirmBox('Çıkış yap', 'Çıkış yapmak istediğine emin misin?', 'Çıkış yap')) { close(); logout(); } } }, 'Çıkış yap'),
+    h('div', { class: 's-nav' }, h('div', {}, h('h5', {}, 'Kullanıcı ayarları'),
+      navBtn('profile', 'Profilim'), navBtn('sound', 'Ses'), navBtn('notify', 'Bildirimler'),
+      isTauri ? navBtn('server', 'Sunucu adresi') : null, navBtn('account', 'Hesabım'),
+      isTauri ? navBtn('updates', 'Güncellemeler') : null, isTauri ? navBtn('startup', 'Başlangıçta aç') : null,
+      h('div', { class: 'sep' }), h('button', { type: 'button', class: 'danger', onclick: async () => { if (await confirmBox('Çıkış yap', 'Çıkış yapmak istediğine emin misin? Anahtarın bu bilgisayarda kalır.', 'Çıkış yap')) { close(); logout(); } } }, 'Çıkış'),
       h('div', { class: 'sep' }), h('small', { style: 'color:var(--faint);padding:0 10px;font-size:12px' }, 'Muhabbet', h('br'), S.base))),
     body,
     h('div', { class: 's-close' }, h('button', { type: 'button', onclick: close, 'aria-label': 'Kapat' }, icon('x', 18)), h('small', {}, 'ESC'))));
-  go(section);
+  go(navBtns[section] ? section : 'profile');
+}
+
+// ================= Güncellemeler (masaüstü) =================
+const CHECK_FAILED = 'Güncellemeler denetlenemedi. İnternete bağlanınca tekrar dene.';
+const U = { current: '', pending: null, installing: false, percent: 0 };
+const safeLocal = () => { try { return localStorage; } catch { return null; } };
+const channel = () => updateChannel(safeLocal());
+function setProgress(p) { U.percent = p; for (const el of $$('.u-progress')) el.value = p; }
+if (isTauri) Promise.resolve(window.__TAURI__.event?.listen?.('ghostchat:update-progress', (e) => setProgress(Number(e.payload) || 0))).catch(() => {});
+async function loadCurrentVersion() {
+  try { const v = await window.__TAURI__.app?.getVersion?.(); if (v) U.current = String(v); } catch {}
+  return U.current;
+}
+// {error} | {update: {version, channel}} | {upToDate}
+async function checkUpdate() {
+  const ch = channel();
+  let r;
+  try { r = await invoke('check_for_update', { channel: ch }); } catch (err) { console.warn('check_for_update', err); r = err instanceof Error ? err : new Error(String(err)); }
+  if (r instanceof Error) return { error: true };
+  if (r?.currentVersion) U.current = String(r.currentVersion);
+  return gateAction(r) === 'install' ? { update: { version: r.version, channel: ch } } : { upToDate: true };
+}
+// Her zaman bir ileti döner: başarıyla bitip uygulama yeniden başlamadıysa da.
+async function runInstall(version, ch) {
+  U.installing = true; setProgress(0);
+  try {
+    await invoke('install_update', { expectedVersion: version, channel: ch });
+    return 'Güncelleme yüklendi. Muhabbet\'i kapatıp yeniden aç.';
+  } catch (err) { console.warn('install_update', err); return updateErrorText(err); }
+  finally { U.installing = false; }
+}
+// Açılışta zorunlu: bir sürüm varsa yüklenmeden uygulama açılmaz. Başarısız yükleme
+// "Tekrar dene" bekler; başarısız denetim uygulamanın açılmasını engellemez.
+async function updateGate() {
+  const gate = $('#update-gate');
+  for (;;) {
+    splash(true, 'Güncellemeler denetleniyor…');
+    const ch = channel();
+    let r;
+    try { r = await invoke('check_for_update', { channel: ch }); } catch (err) { console.warn('check_for_update', err); r = err instanceof Error ? err : new Error(String(err)); }
+    if (gateAction(r) !== 'install') {
+      if (r instanceof Error) toast(CHECK_FAILED);
+      else if (r?.currentVersion) U.current = String(r.currentVersion);
+      gate.classList.add('hidden');
+      return;
+    }
+    if (r.currentVersion) U.current = String(r.currentVersion);
+    const version = r.version ?? '';
+    $('#update-gate-title').textContent = 'Güncelleme gerekli';
+    $('#update-gate-text').textContent = `Muhabbet ${version} indiriliyor…`;
+    $('#update-gate-bar').classList.remove('hidden');
+    $('#update-gate-retry').classList.add('hidden');
+    gate.classList.remove('hidden');
+    const msg = await runInstall(version, ch);
+    $('#update-gate-text').textContent = msg;
+    $('#update-gate-bar').classList.add('hidden');
+    $('#update-gate-retry').classList.remove('hidden');
+    await new Promise((resolve) => $('#update-gate-retry').addEventListener('click', resolve, { once: true }));
+  }
+}
+function showBanner(update) {
+  U.pending = update;
+  $('#update-banner-text').textContent = 'Yeni sürüm hazır: ' + update.version;
+  $('#update-banner-install').disabled = false;
+  $('#update-banner').classList.remove('hidden');
+}
+function hideBanner() { $('#update-banner').classList.add('hidden'); }
+$('#update-banner-install').addEventListener('click', async () => {
+  const u = U.pending; if (!u || U.installing) return;
+  const btn = $('#update-banner-install'); btn.disabled = true;
+  $('#update-banner-text').textContent = `Muhabbet ${u.version} indiriliyor…`;
+  $('#update-banner-bar').classList.remove('hidden');
+  const msg = await runInstall(u.version, u.channel);
+  $('#update-banner-bar').classList.add('hidden');
+  $('#update-banner-text').textContent = 'Yeni sürüm hazır: ' + u.version;
+  btn.disabled = false;
+  toast(msg);
+});
+// Başlangıçtan 8 sn sonra, sonra 6 saatte bir.
+function startUpdateChecks() {
+  if (!isTauri) return;
+  const run = async () => {
+    if (U.installing) return;
+    const r = await checkUpdate();
+    if (r.update && U.pending?.version !== r.update.version) showBanner(r.update);
+  };
+  setTimeout(() => { run(); setInterval(run, 6 * 60 * 60 * 1000); }, 8000);
 }
 
 // ================= Hızlı geçiş (Ctrl+K) =================
@@ -1164,14 +1343,15 @@ function parseServerAddress(value) {
   if (url.protocol !== 'https:') return { error: 'Uzak sunucu adresi https:// ile başlamalı.' };
   return { base: url.origin };
 }
-// Görev 10 bunu Ayarlar → Sunucu adresi'nde de kullanır.
-function openServerDialog() {
+// Splash, giriş ekranı ve Ayarlar → Sunucu adresi açar; onApply seçim kaydedilince çağrılır.
+function openServerDialog({ onApply } = {}) {
   let saved = null;
   try { saved = localStorage.getItem(SERVER_KEY); } catch {}
   const input = h('input', { type: 'text', value: saved && saved !== LOCAL_SENTINEL ? saved : '', placeholder: 'https://sunucu.ornek.com', spellcheck: 'false', autocomplete: 'off' });
   const err = h('p', { class: 'form-error', role: 'alert' });
   const apply = (value) => {
     try { if (value == null) localStorage.removeItem(SERVER_KEY); else localStorage.setItem(SERVER_KEY, value); } catch {}
+    onApply?.();
     boot();
   };
   const save = () => { const r = parseServerAddress(input.value); if (r.error) { err.textContent = r.error; return false; } apply(r.base); return true; };
@@ -1317,5 +1497,7 @@ for (const ev of ['mousemove', 'keydown', 'mousedown', 'wheel']) window.addEvent
   if (isTauri) {
     try { S.localBase = await invoke('api_base'); } catch { S.localBase = 'http://127.0.0.1:38241'; }
   }
+  if (isTauri) await updateGate();
   boot();
+  startUpdateChecks();
 })();

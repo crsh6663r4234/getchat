@@ -113,6 +113,20 @@
       </main>
     </section>
 
+    <!-- Zorunlu güncelleme (yalnızca masaüstü) -->
+    <section id="update-gate" class="update-gate hidden" role="alertdialog" aria-live="polite">
+      <div class="splash-mark"><span>M</span></div>
+      <h2 id="update-gate-title">Güncelleme gerekli</h2>
+      <p id="update-gate-text"></p>
+      <progress id="update-gate-bar" class="u-progress" max="100" value="0"></progress>
+      <button id="update-gate-retry" class="btn primary hidden" type="button">Tekrar dene</button>
+    </section>
+    <div id="update-banner" class="update-banner hidden" role="status">
+      <span id="update-banner-text"></span>
+      <progress id="update-banner-bar" class="u-progress hidden" max="100" value="0"></progress>
+      <button id="update-banner-install" class="btn primary small" type="button">Şimdi güncelle</button>
+    </div>
+
     <div id="settings-root"></div>
     <div id="modal-root"></div>
     <div id="toasts" class="toasts"></div>
