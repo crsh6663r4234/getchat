@@ -29,11 +29,11 @@ Only the recovery key can restore the account. Recovery rotates existing session
 
 ## The server can read my messages
 
-That is expected unless encryption is enabled for the chat. TLS encrypts network traffic when configured, but the server stores ordinary messages and files as plaintext. A direct or group chat can opt in to experimental MLS encryption (**Enable encryption** in the chat header); only messages and files sent after that are encrypted, and the implementation has not had an independent security review. Calls are never end-to-end encrypted. See [SECURITY.md](SECURITY.md).
+That is expected: Muhabbet has no end-to-end encryption (GhostChat's experimental MLS encryption was removed in 6.0.0). TLS encrypts network traffic when configured, but the server stores messages and files as plaintext. See [SECURITY.md](SECURITY.md).
 
-## A call stays at "connecting" or a feature asks for a newer server
+## The app says the server has not moved to Muhabbet yet
 
-Without a reachable TURN or LiveKit server (for example behind a Cloudflare tunnel), calls need a server from 4.0.54 on, which relays call media itself. `GET /health` reports the server version. Update the server, or let a 4.0.54 or newer Windows server update itself (see [UPDATES.md](UPDATES.md#the-standalone-server-updates-itself)).
+The server is still a GhostChat 5.x build (`GET /api/info` answers 404). The app retries every 30 seconds and connects by itself once the server has updated. `GET /health` reports the server version. Update the server, or let a 4.0.54 or newer Windows server update itself (see [UPDATES.md](UPDATES.md#the-standalone-server-updates-itself)). Calls are not part of 6.0.0 phase 1 ([VOICE.md](VOICE.md)).
 
 ## Automatic update closes the app and nothing is installed
 

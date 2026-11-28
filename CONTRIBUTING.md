@@ -1,7 +1,8 @@
-# Contributing to GhostChat
+# Contributing to Muhabbet
 
-Thanks for helping. GhostChat is a Windows desktop app (Tauri 2) with a Rust
-server (Axum, SQLite) and an encrypted group protocol (OpenMLS).
+Thanks for helping. Muhabbet (formerly GhostChat) is a Windows desktop app
+(Tauri 2) with a Rust server (Axum, SQLite). The client/server contract is
+`docs/PROTOCOL.md`.
 
 ## Before you start
 
