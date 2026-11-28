@@ -20,9 +20,9 @@ $server = (Resolve-Path $ServerExecutable).Path
 $oldBind = $env:GHOSTCHAT_BIND
 $oldDatabase = $env:GHOSTCHAT_DATABASE
 $runId = [guid]::NewGuid().ToString('N')
-$database = Join-Path $env:TEMP "ghostchat-performance-$runId.sqlite"
-$stdout = Join-Path $env:TEMP "ghostchat-performance-$runId.out.log"
-$stderr = Join-Path $env:TEMP "ghostchat-performance-$runId.err.log"
+$database = Join-Path $env:TEMP "muhabbet-performance-$runId.sqlite"
+$stdout = Join-Path $env:TEMP "muhabbet-performance-$runId.out.log"
+$stderr = Join-Path $env:TEMP "muhabbet-performance-$runId.err.log"
 $listener = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, 0)
 $listener.Start()
 $port = $listener.LocalEndpoint.Port

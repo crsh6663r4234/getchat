@@ -45,14 +45,8 @@ jobs:
       - name: Desktop tests
         run: cargo test --locked -p ghostchat-desktop
 
-      - name: Install Playwright for the browser audio test
-        run: |
-          npm install -g playwright@1.63.0
-          npx --yes playwright@1.63.0 install --with-deps chromium
-
       - name: Script tests
         run: |
-          export NODE_PATH="$(npm root -g)"
           for f in scripts/test-*.cjs; do echo "== $f"; node "$f"; done
 
       - name: UI syntax check

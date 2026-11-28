@@ -43,6 +43,26 @@ test('the stable release notes explain the fresh start in Turkish', () => {
   assert.match(text, /Before updating/);
 });
 
+test('the .ico has the ICO header and a 256 px image', () => {
+  const ico = fs.readFileSync(path.join(root, 'crates/desktop/icons/ghostchat.ico'));
+  assert.deepEqual([...ico.subarray(0, 4)], [0, 0, 1, 0], 'ICO header 00 00 01 00');
+  const count = ico.readUInt16LE(4);
+  assert.ok(count >= 1, 'at least one image');
+  const sizes = [];
+  for (let i = 0; i < count; i++) {
+    const entry = 6 + 16 * i;
+    // A width/height byte of 0 means 256.
+    sizes.push([ico[entry] || 256, ico[entry + 1] || 256]);
+  }
+  assert.ok(sizes.some(([w, h]) => w === 256 && h === 256), `a 256x256 image (found ${JSON.stringify(sizes)})`);
+});
+
+test('the stable release notes say the old database is moved aside', () => {
+  const text = read('.github/workflows/release.yml');
+  assert.match(text, /muhabbet\.sqlite/);
+  assert.ok(!/aynı dosyayı kullanmaya devam/.test(text), 'no claim that GHOSTCHAT_DATABASE keeps the old file');
+});
+
 test('desktop_commands_are_the_phase1_set', () => {
   const text = read('crates/desktop/src/main.rs');
   const match = text.match(/generate_handler!\[([\s\S]*?)\]/);

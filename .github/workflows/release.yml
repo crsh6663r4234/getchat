@@ -58,23 +58,6 @@ jobs:
           $config.plugins.updater.endpoints = @("https://github.com/$env:RELEASE_REPOSITORY/releases/latest/download/latest.json")
           $config | ConvertTo-Json -Depth 100 | Set-Content -Encoding utf8 $configPath
 
-      - name: Verify voice engine and relay policy
-        # Audio routing must pass before producing any update artifacts.
-        shell: pwsh
-        run: |
-          node scripts/test-audio-routing.cjs
-          if ($LASTEXITCODE -ne 0) { throw "Audio routing regression." }
-          node scripts/test-media-relay.cjs
-          if ($LASTEXITCODE -ne 0) { throw "Media relay regression." }
-          npm install --prefix "$env:RUNNER_TEMP/ghostchat-audio-tests" --ignore-scripts --no-audit --no-fund playwright@1.56.1
-          if ($LASTEXITCODE -ne 0) { throw "Could not install audio test tooling." }
-          $env:NODE_PATH = "$env:RUNNER_TEMP/ghostchat-audio-tests/node_modules"
-          node scripts/test-audio-browser.cjs
-          if ($LASTEXITCODE -ne 0) { throw "Real AudioWorklet test failed." }
-          $env:GHOSTCHAT_TEST_ENGINE = "deepfilter"
-          node scripts/test-audio-browser.cjs
-          if ($LASTEXITCODE -ne 0) { throw "DeepFilterNet AudioWorklet test failed." }
-
       - name: Build standalone Windows server binary
         shell: pwsh
         run: cargo build --release --locked --package ghostchat-server
@@ -154,7 +137,7 @@ jobs:
           if ([string]::IsNullOrWhiteSpace($signature)) { throw "The Tauri updater signature is empty." }
           $latest = [ordered]@{
             version = $config.version
-            notes = "GhostChat $($config.version)"
+            notes = "Muhabbet $($config.version)"
             pub_date = [DateTime]::UtcNow.ToString("o")
             platforms = [ordered]@{
               "windows-x86_64" = [ordered]@{
@@ -166,18 +149,18 @@ jobs:
           $latestPath = "target/release/latest.json"
           $latest | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $latestPath -Encoding utf8
           @"
-          ## GhostChat $($config.version)
+          ## Muhabbet $($config.version)
 
           This release includes the Windows desktop installer and standalone server.
           Consult docs/RELEASE_SECURITY.md for signing scope and verification steps.
 
-          **GhostChat artık Muhabbet.** Bu sürümle uygulama yeni adıyla ve yeni arayüzüyle geliyor. Herkes yeniden kayıt olur; veriler sıfırdan başlar. Eski veriler `ghostchat.sqlite` dosyasında silinmeden durur. `GHOSTCHAT_DATABASE` ayarlı sunucular aynı dosyayı kullanmaya devam eder.
+          **GhostChat artık Muhabbet.** Bu sürümle uygulama yeni adıyla ve yeni arayüzüyle geliyor. Herkes yeniden kayıt olur; veriler sıfırdan başlar. Eski veriler `ghostchat.sqlite` dosyasında silinmeden durur. `GHOSTCHAT_DATABASE` bir GhostChat veritabanını gösteriyorsa sunucu o dosyaya dokunmaz; aynı klasördeki `muhabbet.sqlite` dosyasını kullanır.
 
           **Before updating.** Desktop app 4.0.48 to 4.0.53: the automatic update cannot install (the app closes and does not start again). Download GhostChat_4.0.54_x64_en-US.msi from the 4.0.54 release and install it once by hand, with GhostChat closed; later updates install automatically. Standalone server 4.0.53 and older: replace ghostchat-server-windows-x64.exe by hand once; from 4.0.54 on the server updates itself. See docs/UPDATES.md and docs/TROUBLESHOOTING.md.
           "@ | Set-Content -LiteralPath "target/release/RELEASE_NOTES.md" -Encoding utf8
           gh release view "$releaseTag" *> $null
           if ($LASTEXITCODE -ne 0) {
-            gh release create "$releaseTag" --title "GhostChat $releaseTag" --notes-file "target/release/RELEASE_NOTES.md" --latest
+            gh release create "$releaseTag" --title "Muhabbet $releaseTag" --notes-file "target/release/RELEASE_NOTES.md" --latest
             if ($LASTEXITCODE -ne 0) { throw "Could not create the GitHub Release." }
           }
           gh release upload "$releaseTag" "$($msi.FullName)#$msiName" "$signaturePath#$msiName.sig" "$latestPath#latest.json" "$releasePath#ghostchat-server-windows-x64.exe" "$checksumPath#ghostchat-server-windows-x64.exe.sha256" "$serverSignaturePath#ghostchat-server-windows-x64.exe.sig"

@@ -22,18 +22,17 @@ function Test-GhostChatHealth {
     }
 }
 
-function Test-GhostChatVoiceSupport {
+function Test-MuhabbetServer {
     try {
-        Invoke-WebRequest -Uri "$apiUrl/v1/voice/ice" -TimeoutSec 3 -ErrorAction Stop | Out-Null
-        return $true
+        $info = Invoke-RestMethod -Uri "$apiUrl/api/info" -TimeoutSec 3
+        return $info.name -eq "Muhabbet"
     }
     catch {
         $response = $_.Exception.Response
-        if (-not $response) { throw "Could not verify voice support on the running GhostChat server." }
+        if (-not $response) { throw "Could not check the running server (no answer from $apiUrl)." }
         $status = [int]$response.StatusCode
-        if ($status -eq 401 -or $status -eq 403) { return $true }
         if ($status -eq 404) { return $false }
-        throw "Could not verify voice support on the running GhostChat server (HTTP $status)."
+        throw "Could not check the running server (HTTP $status)."
     }
 }
 
@@ -47,11 +46,11 @@ function Install-LatestGhostChatServer {
     try {
         $release = Invoke-RestMethod -Uri "https://api.github.com/repos/crsh6663r4234/getchat/releases/latest" -Headers @{
             Accept = "application/vnd.github+json"
-            "User-Agent" = "GhostChat-demo-server"
+            "User-Agent" = "Muhabbet-demo-server"
         } -TimeoutSec 20
         $binaryAsset = $release.assets | Where-Object { $_.name -eq $assetName } | Select-Object -First 1
         $hashAsset = $release.assets | Where-Object { $_.name -eq $checksumName } | Select-Object -First 1
-        if (-not $binaryAsset -or -not $hashAsset) { throw "The latest GhostChat release does not contain the standalone server files." }
+        if (-not $binaryAsset -or -not $hashAsset) { throw "The latest release does not contain the standalone server files." }
         foreach ($asset in @($binaryAsset, $hashAsset)) {
             if ($asset.browser_download_url -notmatch '^https://github\.com/crsh6663r4234/getchat/releases/download/') {
                 throw "GitHub returned an unexpected release download address."
@@ -99,7 +98,7 @@ function Get-Cloudflared {
         return $cloudflaredPath
     }
 
-    $release = Invoke-RestMethod -Uri "https://api.github.com/repos/cloudflare/cloudflared/releases/latest" -Headers @{ "User-Agent" = "GhostChat"; "Accept" = "application/vnd.github+json" }
+    $release = Invoke-RestMethod -Uri "https://api.github.com/repos/cloudflare/cloudflared/releases/latest" -Headers @{ "User-Agent" = "Muhabbet"; "Accept" = "application/vnd.github+json" }
     $assetName = "cloudflared-windows-amd64.exe"
     $asset = $release.assets | Where-Object { $_.name -eq $assetName } | Select-Object -First 1
     $checksumPattern = "(?im)^\s*$([regex]::Escape($assetName)):\s*([a-f0-9]{64})\s*$"
@@ -139,8 +138,8 @@ try {
     }
 
     $serverHealthy = Test-GhostChatHealth
-    if ($serverHealthy -and -not (Test-GhostChatVoiceSupport)) {
-        throw "An older GhostChat server is still running on port $port. Stop the PowerShell window that started it with Ctrl+C, then run this script again. The script will download the latest server and reuse its existing database at $dataDirectory."
+    if ($serverHealthy -and -not (Test-MuhabbetServer)) {
+        throw "An older GhostChat server (before Muhabbet) is still running on port $port. Stop the PowerShell window that started it with Ctrl+C, then run this script again. The script will download the latest server; Muhabbet starts a new database (muhabbet.sqlite) in $dataDirectory and leaves the old ghostchat.sqlite untouched."
     }
 
     if (-not $serverHealthy) {
@@ -151,7 +150,7 @@ try {
 
         New-Item -ItemType Directory -Force -Path $dataDirectory | Out-Null
         $env:GHOSTCHAT_BIND = "127.0.0.1:$port"
-        $env:GHOSTCHAT_DATABASE = Join-Path $dataDirectory "ghostchat.sqlite"
+        $env:GHOSTCHAT_DATABASE = Join-Path $dataDirectory "muhabbet.sqlite"
         $stdoutLog = Join-Path $dataDirectory "server-stdout.log"
         $stderrLog = Join-Path $dataDirectory "server-stderr.log"
         $serverProcess = Start-Process -FilePath $serverPath -WorkingDirectory $dataDirectory -WindowStyle Hidden -PassThru -RedirectStandardOutput $stdoutLog -RedirectStandardError $stderrLog
@@ -166,13 +165,13 @@ try {
             if (Test-Path -LiteralPath $stderrLog) {
                 Get-Content -LiteralPath $stderrLog -Tail 20 | ForEach-Object { Write-Host $_ }
             }
-            throw "GhostChat did not become healthy on port $port."
+            throw "The server did not become healthy on port $port."
         }
     }
 
-    Write-Host "GhostChat is healthy at $apiUrl. Starting a temporary public tunnel."
+    Write-Host "Muhabbet server is healthy at $apiUrl. Starting a temporary public tunnel."
     Write-Host "Keep this window and the host PC online. Press Ctrl+C to stop the tunnel."
-    Write-Host "The tunnel URL will be copied automatically; paste it in Settings > Server address on each client."
+    Write-Host "The tunnel URL will be copied automatically; paste it in Ayarlar > Sunucu adresi on each client."
     Write-Host ""
 
     New-Item -ItemType Directory -Force -Path $dataDirectory | Out-Null
@@ -206,8 +205,8 @@ try {
     }
 
     try { Set-Clipboard -Value $publicUrl } catch { }
-    Write-Host "GhostChat public URL: $publicUrl"
-    Write-Host "URL copied to clipboard. Anyone with it can try to register a chat account."
+    Write-Host "Muhabbet public URL: $publicUrl"
+    Write-Host "URL copied to clipboard. Anyone with it can try to create an account."
     Write-Host "Keep this window and the host PC online. Press Ctrl+C to stop the tunnel."
     while (-not $tunnelProcess.HasExited) {
         Start-Sleep -Seconds 2
