@@ -146,6 +146,9 @@ async fn presence_with_two_connections() {
     server.insert_friendship(a, b, "accepted").await;
     let mut socket_b = server.ws(&token_b).await;
     socket_b.next_event("init").await;
+    // B's own "went online" update, which can arrive after A's: drained
+    // here so that the quiet window below only hears about A.
+    user_update(&mut socket_b, b, |_| true).await;
     let mut first = server.ws(&token_a).await;
     first.next_event("init").await;
     status_of(&mut socket_b, a, "online").await;
@@ -212,6 +215,9 @@ async fn idle_needs_every_connection_idle() {
     server.insert_friendship(a, b, "accepted").await;
     let mut socket_b = server.ws(&token_b).await;
     socket_b.next_event("init").await;
+    // B's own "went online" update, which can arrive after A's: drained
+    // here so that the quiet window below only hears about A.
+    user_update(&mut socket_b, b, |_| true).await;
     let mut first = server.ws(&token_a).await;
     first.next_event("init").await;
     let mut second = server.ws(&token_a).await;
@@ -258,6 +264,9 @@ async fn closing_the_busy_connection_makes_the_user_idle() {
     server.insert_friendship(a, b, "accepted").await;
     let mut socket_b = server.ws(&token_b).await;
     socket_b.next_event("init").await;
+    // B's own "went online" update, which can arrive after A's: drained
+    // here so that the quiet window below only hears about A.
+    user_update(&mut socket_b, b, |_| true).await;
     let mut first = server.ws(&token_a).await;
     first.next_event("init").await;
     let mut second = server.ws(&token_a).await;
