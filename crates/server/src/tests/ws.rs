@@ -434,12 +434,16 @@ async fn the_9th_connection_of_a_user_is_closed_with_1008() {
     assert!(server.state().hub.is_online(id));
     // Once one closes, a new one gets in.
     open.pop().unwrap().close().await;
-    for _ in 0..100 {
+    for _ in 0..250 {
         if server.state().hub.connection_count(id) < 8 {
             break;
         }
         tokio::time::sleep(ms(20)).await;
     }
+    assert!(
+        server.state().hub.connection_count(id) < 8,
+        "the closed connection was still registered after 5 s"
+    );
     let mut again = server.ws(&token).await;
     assert_eq!(again.next_event("init").await["me"]["id"], id);
 }

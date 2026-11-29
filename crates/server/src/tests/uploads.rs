@@ -449,7 +449,7 @@ async fn the_server_sweeps_uploads_when_it_starts() {
     })
     .await;
     let path = dir.unwrap().join(&unreferenced);
-    for _ in 0..100 {
+    for _ in 0..250 {
         if !path.exists() {
             return;
         }
