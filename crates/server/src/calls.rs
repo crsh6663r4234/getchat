@@ -203,7 +203,7 @@ async fn handle_offer(state: &AppState, conn: &Conn, msg: &Value) {
         convos::error(state, conn, "Bu sunucuda çağrı medyası yapılandırılmamış.");
         return;
     };
-    match tokio::time::timeout(std::time::Duration::from_secs(2), media.offer(conn.id, sdp.to_owned())).await {
+    match tokio::time::timeout(std::time::Duration::from_secs(2), media.offer(conn.id, call_id.to_owned(), sdp.to_owned())).await {
         Ok(Ok(answer)) => state.hub.send_conn(conn.user_id, conn.id, &json!({
             "type": "callAnswer", "convoId": convo_id, "callId": call_id, "revision": revision, "sdp": answer
         })),

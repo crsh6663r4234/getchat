@@ -4,12 +4,15 @@ use std::{collections::HashMap, net::SocketAddr, time::Instant};
 
 use str0m::{
     change::SdpOffer,
+    media::{Direction, MediaKind, Mid},
     net::{Protocol, Receive},
+    rtp::RtpWrite,
     Candidate, Event, Input, Output, Rtc,
 };
 
 enum Command {
     Offer {
+        call_id: String,
         connection: u64,
         sdp: String,
         reply: tokio::sync::oneshot::Sender<Result<String, String>>,
@@ -37,6 +40,7 @@ impl MediaWorker {
                         for _ in 0..32 {
                             match pending.try_recv() {
                                 Ok(Command::Offer {
+                                    call_id,
                                     connection,
                                     sdp,
                                     reply,
@@ -46,7 +50,7 @@ impl MediaWorker {
                                     }
                                     let answer = accept_offer(&sdp, advertised, Instant::now())
                                         .map(|(peer, answer)| {
-                                            peers.insert(connection, peer);
+                                            peers.insert(connection, call_id, peer);
                                             answer
                                         });
                                     if reply.send(answer).is_err() {
@@ -69,10 +73,16 @@ impl MediaWorker {
         Ok(Self { commands })
     }
 
-    pub(crate) async fn offer(&self, connection: u64, sdp: String) -> Result<String, String> {
+    pub(crate) async fn offer(
+        &self,
+        connection: u64,
+        call_id: String,
+        sdp: String,
+    ) -> Result<String, String> {
         let (reply, answer) = tokio::sync::oneshot::channel();
         self.commands
             .try_send(Command::Offer {
+                call_id,
                 connection,
                 sdp,
                 reply,
@@ -167,6 +177,9 @@ pub(crate) fn run_udp(
 
 #[derive(Default)]
 pub(crate) struct Peers {
+    rooms: HashMap<u64, String>,
+    outputs: HashMap<u64, Vec<(Mid, MediaKind, Option<(u64, Mid)>)>>,
+    last_keyframe_request: HashMap<(u64, Mid), Instant>,
     rtc: HashMap<u64, Rtc>,
     sources: HashMap<SocketAddr, u64>,
 }
@@ -182,6 +195,8 @@ impl Peers {
     ) -> Option<Instant> {
         let mut deadline = None;
         let mut closed = Vec::new();
+        let mut packets = Vec::new();
+        let mut keyframes = Vec::new();
         for (&id, peer) in &mut self.rtc {
             if !peer.is_alive() || peer.handle_input(Input::Timeout(now)).is_err() {
                 closed.push(id);
@@ -199,6 +214,37 @@ impl Peers {
                             tracing::trace!(%error, "could not send call media packet");
                         }
                     }
+                    Ok(Output::Event(Event::MediaAdded(media)))
+                        if media.direction == Direction::SendOnly =>
+                    {
+                        self.outputs
+                            .entry(id)
+                            .or_default()
+                            .push((media.mid, media.kind, None));
+                    }
+                    Ok(Output::Event(Event::RtpPacket(packet))) => {
+                        let codec = peer
+                            .codec_config()
+                            .find(|c| c.pt() == packet.header.payload_type)
+                            .map(|c| c.spec().codec);
+                        let mid = peer
+                            .direct_api()
+                            .stream_rx(&packet.header.ssrc)
+                            .map(|s| s.mid());
+                        if let (Some(codec), Some(mid)) = (codec, mid) {
+                            packets.push((id, mid, codec, packet));
+                        }
+                    }
+                    Ok(Output::Event(Event::KeyframeRequest(request))) => {
+                        if let Some(source) = self
+                            .outputs
+                            .get(&id)
+                            .and_then(|slots| slots.iter().find(|slot| slot.0 == request.mid))
+                            .and_then(|slot| slot.2)
+                        {
+                            keyframes.push((id, source, request.kind));
+                        }
+                    }
                     Ok(Output::Event(event)) => on_event(id, event),
                     Err(_) => {
                         closed.push(id);
@@ -210,16 +256,85 @@ impl Peers {
         for id in closed {
             self.remove(id);
         }
+        for (receiver, source, kind) in keyframes {
+            let Some(room) = self.rooms.get(&receiver) else {
+                continue;
+            };
+            if self.rooms.get(&source.0) != Some(room)
+                || self
+                    .last_keyframe_request
+                    .get(&source)
+                    .is_some_and(|last| now.saturating_duration_since(*last).as_millis() < 500)
+            {
+                continue;
+            }
+            if let Some(peer) = self.rtc.get_mut(&source.0) {
+                if let Some(stream) = peer.direct_api().stream_rx_by_mid(source.1, None) {
+                    stream.request_keyframe(kind);
+                    self.last_keyframe_request.insert(source, now);
+                }
+            }
+        }
+        for (sender, mid, codec, packet) in packets {
+            let Some(room) = self.rooms.get(&sender) else {
+                continue;
+            };
+            let kind = if codec.is_audio() {
+                MediaKind::Audio
+            } else {
+                MediaKind::Video
+            };
+            for (&receiver, slots) in &mut self.outputs {
+                if sender == receiver || self.rooms.get(&receiver) != Some(room) {
+                    continue;
+                }
+                let source = (sender, mid);
+                let slot = slots
+                    .iter()
+                    .position(|s| s.2 == Some(source))
+                    .or_else(|| slots.iter().position(|s| s.1 == kind && s.2.is_none()));
+                let Some(slot) = slot else { continue };
+                let Some(peer) = self.rtc.get_mut(&receiver) else {
+                    continue;
+                };
+                let Some(pt) = peer
+                    .codec_config()
+                    .find(|c| c.spec().codec == codec)
+                    .map(|c| c.pt())
+                else {
+                    continue;
+                };
+                let mut api = peer.direct_api();
+                if let Some(stream) = api.stream_tx_by_mid(slots[slot].0, None) {
+                    slots[slot].2 = Some(source);
+                    stream.write_rtp(
+                        RtpWrite::new(
+                            pt,
+                            packet.seq_no,
+                            packet.header.timestamp,
+                            packet.timestamp,
+                            packet.payload.clone(),
+                        )
+                        .marker(packet.header.marker),
+                    );
+                }
+            }
+        }
         deadline
     }
 
-    pub(crate) fn insert(&mut self, id: u64, peer: Rtc) {
+    pub(crate) fn insert(&mut self, id: u64, call_id: String, peer: Rtc) {
         self.remove(id);
+        self.rooms.insert(id, call_id);
         self.rtc.insert(id, peer);
     }
 
     pub(crate) fn remove(&mut self, id: u64) {
         self.rtc.remove(&id);
+        self.rooms.remove(&id);
+        self.outputs.remove(&id);
+        self.last_keyframe_request
+            .retain(|(sender, _), _| *sender != id);
         self.sources.retain(|_, peer| *peer != id);
     }
 

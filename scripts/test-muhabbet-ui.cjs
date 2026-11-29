@@ -30,6 +30,19 @@ const tests = [];
 const test = (name, fn) => tests.push({ name, fn });
 
 // ---------- Page rules ----------
+test('muting disables capture and deafening silences each player independently', async () => {
+  const { applyCallAudio } = await importCopy('call.js');
+  const track = { enabled: true };
+  const players = [{ muted: false }, { muted: false }];
+  const session = { stream: { getAudioTracks: () => [track] }, players, muted: true, deafened: false };
+  applyCallAudio(session);
+  assert.equal(track.enabled, false);
+  assert.deepEqual(players.map(p => p.muted), [false, false]);
+  Object.assign(session, { muted: false, deafened: true });
+  applyCallAudio(session);
+  assert.equal(track.enabled, true);
+  assert.deepEqual(players.map(p => p.muted), [true, true]);
+});
 test('index.html has no inline script, no on…= attribute and only local src/href', () => {
   const html = read('index.html');
   assert.match(html, /<html lang="tr">/);
@@ -57,13 +70,10 @@ test('every $(\'#…\') id in main.js exists in index.html or is created by main
   assert.deepEqual(missing, [], 'ids looked up but never defined');
 });
 
-test('no call code is shipped or imported in phase 1', () => {
-  assert.ok(!fs.existsSync(path.join(ui, 'call.js')), 'no call.js');
-  const main = read('main.js');
-  assert.doesNotMatch(main, /from '\.\/call\.js'/);
-  assert.doesNotMatch(main, /CallManager|RTCPeerConnection|getUserMedia/);
-  const html = read('index.html');
-  for (const id of ['call-stage', 'voice-bar', 'ring-root', 'btn-mute', 'btn-deafen']) assert.ok(!html.includes(`id="${id}"`), `no #${id}`);
+test('call media is loaded by the app and negotiates with the server', () => {
+  assert.match(read('main.js'), /from '\.\/call\.js'/);
+  assert.match(read('call.js'), /RTCPeerConnection/);
+  assert.match(read('call.js'), /callOffer/);
 });
 
 test('every ui module imports only local modules; text.js and session.js import nothing', () => {

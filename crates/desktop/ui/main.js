@@ -2,6 +2,7 @@
 import { $, $$, h, fill, store, icon, toast, modal, confirmBox, popover, closePopover, menu,
   fmtTime, fmtDay, fmtStamp, fmtSize, fmtDuration, sameDay, initials, STATUS_LABEL } from './ui.js';
 import { sounds, setSoundsEnabled } from './sounds.js';
+import { createCallMedia } from './call.js';
 import { openEmojiPicker, QUICK } from './emoji.js';
 import { renderMarkdown, isJumbo } from './markdown.js';
 import { plainText, nameKey, mentionsName } from './text.js';
@@ -34,6 +35,7 @@ const user = (id) => S.users.get(id) || { id, name: 'Bilinmeyen', color: '#555',
 const findUserByName = (n) => { const k = nameKey(n); return [...S.users.values()].find((u) => nameKey(u.name) === k); };
 const isFriend = (id) => S.friends.get(id)?.relation === 'friend';
 const send = (msg) => { if (S.ws?.readyState === 1) S.ws.send(JSON.stringify(msg)); };
+const callMedia = createCallMedia(send, toast);
 function openExternal(url) {
   if (isTauri && window.__TAURI__.opener) window.__TAURI__.opener.openUrl(url).catch(() => window.open(url, '_blank'));
   else window.open(url, '_blank', 'noopener');
@@ -114,6 +116,7 @@ function connect() {
   ws.onopen = () => { ws.send(JSON.stringify({ type: 'auth', token: S.token })); };
   ws.onclose = (e) => {
     if (S.ws !== ws) return;
+    callMedia.close();
     S.ws = null;
     // 4001: sunucu belirteci tanımadı. startSession /api/me'ye sorar; oturumu
     // yalnızca 401'de kapatır, kayıtlı anahtar varsa onunla yeniden girer.
@@ -190,6 +193,7 @@ function onEvent(ev) {
       return;
     }
     case 'convoRemoved': {
+      void callMedia.update(ev.convoId, null, S.me.id, 0);
       dismissCallRing(ev.convoId);
       S.convos.delete(ev.convoId);
       if (S.convoId === ev.convoId) showFriends();
@@ -199,11 +203,13 @@ function onEvent(ev) {
     case 'callUpdated': {
       const convo = S.convos.get(ev.convoId);
       if (convo) convo.call = ev.call;
+      void callMedia.update(ev.convoId, ev.call, S.me.id, convo?.kind === 'group' ? 10 : 2);
       if (!ev.call) dismissCallRing(ev.convoId);
       if (S.convoId === ev.convoId) renderTopbar();
       return;
     }
     case 'callRing': return showCallRing(ev);
+    case 'callAnswer': return callMedia.answer(ev);
     case 'callRingDismissed': return dismissCallRing(ev.convoId, ev.callId);
     case 'error': toast(ev.message); return;
   }
@@ -433,7 +439,10 @@ function dismissCallRing(convoId, callId) {
 
 function showCallRing({ convoId, callId, callerId }) {
   dismissCallRing(convoId);
-  const respond = (type) => send({ type, convoId, callId });
+  const respond = (type) => {
+    if (type === 'callAccept') callMedia.request(convoId);
+    send({ type, convoId, callId });
+  };
   const card = h('section', { class: 'incoming-call', role: 'region', 'aria-label': 'Gelen arama' },
     h('strong', {}, `${user(callerId).name} arıyor`),
     h('button', { type: 'button', class: 'btn primary small', onclick: () => respond('callAccept') }, 'Kabul et'),
@@ -443,11 +452,20 @@ function showCallRing({ convoId, callId, callerId }) {
 }
 
 function callAction(convo) {
-  const joined = convo.call?.participants.some(({ userId }) => userId === S.me.id);
+  const joined = convo.call?.participants.find(({ userId }) => userId === S.me.id);
   const type = joined ? 'callLeave' : convo.call ? 'callJoin' : 'callStart';
   const label = joined ? 'Aramadan ayrıl' : convo.call ? 'Aramaya katıl' : 'Ara';
-  return h('button', { type: 'button', class: 'btn small',
-    onclick: () => send({ type, convoId: convo.id, callId: convo.call?.id }) }, icon('phone', 18), label);
+  const action = h('button', { type: 'button', class: 'btn small',
+    onclick: () => {
+      if (type !== 'callLeave') callMedia.request(convo.id);
+      send({ type, convoId: convo.id, callId: convo.call?.id });
+    } }, icon('phone', 18), label);
+  if (!joined) return action;
+  return h('div', { class: 'top-actions' },
+    h('button', { type: 'button', class: 'btn small', 'aria-pressed': String(joined.muted),
+      onclick: () => callMedia.setAudio(convo.id, 'muted', !joined.muted) }, joined.muted ? 'Mikrofonu aç' : 'Mikrofonu kapat'),
+    h('button', { type: 'button', class: 'btn small', 'aria-pressed': String(joined.deafened),
+      onclick: () => callMedia.setAudio(convo.id, 'deafened', !joined.deafened) }, joined.deafened ? 'Sesi aç' : 'Sesi kapat'), action);
 }
 
 function profileCard(u, { mini } = {}) {

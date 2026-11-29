@@ -1,7 +1,9 @@
-# Calls (return in phase 2)
+# Muhabbet çağrıları — Faz 2 geliştirme dalı
 
-Muhabbet 6.0.0 phase 1 has no calls. The server ignores `call*` messages and sends `call: null` in every conversation; the app shows no call button, ringing or call screen. `GET /api/info` answers `iceServers: []`.
+DM veya grup başlığındaki **Ara** düğmesi davet gönderir. Davetli **Kabul et** veya **Reddet** seçeneklerinden birini kullanır. Çağrı sürerken sohbet başlığından katılmak mümkündür. DM iki, grup en fazla on katılımcı alır.
 
-Calls are planned for phase 2 (see `docs/superpowers/specs/2026-11-25-muhabbet-replacement-design.md`): one-to-one and group voice, camera and screen sharing through a selective forwarding unit inside the server, so that people never learn each other's network address, with a WebSocket relay for audio and screen sharing where media cannot connect. Calls will not be end-to-end encrypted. The server settings `GHOSTCHAT_STUN_URLS`, `GHOSTCHAT_TURN_URLS` and `GHOSTCHAT_TURN_SHARED_SECRET` are kept for then and are not read yet; `GHOSTCHAT_LIVEKIT_*` are gone.
+Mikrofon izni verilirse uygulama ses parçasını sunucuya gönderir. Cihaz bulunamazsa dinleyici olarak bağlantı kurmayı dener. **Mikrofonu kapat** yerel mikrofon parçasını devre dışı bırakır; **Sesi kapat** gelen seslerin bu cihazda oynatılmasını susturur. İkisi bağımsızdır. Aramadan ayrılınca yerel kayıt parçaları durdurulur.
 
-Until phase 2 is released, 6.0.0 is not published to `main`: today's users have calls in GhostChat 5.x, and the update must not take them away. This page and [PROTOCOL.md](PROTOCOL.md) will describe the call messages when they exist.
+Bağımsız sunucuda `GHOSTCHAT_MEDIA_ADVERTISE_IP` istemcilerin erişebildiği sunucu IP adresidir. `GHOSTCHAT_MEDIA_UDP_PORT` varsayılan olarak `38242` değerini alır. Her istemci ayrı bir WebRTC bağlantısıyla bu sunucuya bağlanır. Sunucu medya paketlerine erişebildiği için bu model uçtan uca şifreleme sağlamaz.
+
+Bu dal henüz yayın kabulünden geçmedi. Gerçek istemcilerde çift yönlü ses ölçümü, kamera ve ekran paylaşımı, WebView2 izin arayüzü ve UDP engellendiğinde yedek aktarım açık işlerdir. Test kapsamı için [çağrı raporuna](superpowers/plans/CALLS_REPORT.md) bakın.
