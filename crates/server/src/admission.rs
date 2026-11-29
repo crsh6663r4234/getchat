@@ -105,6 +105,20 @@ pub(crate) fn allow_rate(state: &AppState, key: &str, count: usize, period: Dura
     true
 }
 
+/// How many of `react`, `edit`, `friendRequest`, `friendRespond` and
+/// `friendRemove` one user may do per minute, all connections together (R17).
+const ACTIONS_PER_MINUTE: usize = 30;
+
+/// Records one such action of `user_id`; false when the allowance is used up.
+pub(crate) fn allow_action(state: &AppState, user_id: i64) -> bool {
+    allow_rate(
+        state,
+        &format!("act:{user_id}"),
+        ACTIONS_PER_MINUTE,
+        Duration::from_secs(60),
+    )
+}
+
 /// Gives back one use of `key` that `allow_rate` recorded, for an attempt
 /// that turned out not to count (a limit on failures records each attempt
 /// first, so attempts at the same time cannot all pass, and gives back the

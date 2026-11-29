@@ -86,6 +86,39 @@ pub(crate) async fn related_user_ids(db: &SqlitePool, user_id: i64) -> Vec<i64> 
     ids
 }
 
+/// The users who see `user_id`'s live presence and profile changes (R14): the
+/// user, the accepted friends and the co-members of a group. A pending row or
+/// a DM alone does not count.
+pub(crate) async fn presence_user_ids(db: &SqlitePool, user_id: i64) -> Vec<i64> {
+    let ids = sqlx::query_scalar(
+        "SELECT ?1          UNION SELECT CASE WHEN a = ?1 THEN b ELSE a END FROM friendships              WHERE (a = ?1 OR b = ?1) AND status = 'accepted'          UNION SELECT mine.user_id FROM convo_members AS mine              JOIN convo_members AS theirs ON theirs.convo_id = mine.convo_id              JOIN convos ON convos.id = mine.convo_id AND convos.kind = 'group'              WHERE theirs.user_id = ?1",
+    )
+    .bind(user_id)
+    .fetch_all(db)
+    .await;
+    let mut ids: Vec<i64> = logged("presence users", ids);
+    if !ids.contains(&user_id) {
+        ids.push(user_id);
+    }
+    ids
+}
+
+/// `public_user`, except that a viewer who does not see the user's presence
+/// (`sees_presence` false, see `presence_user_ids`) gets `offline` and no
+/// custom status.
+pub(crate) fn seen_user(
+    state: &AppState,
+    row: &UserRow,
+    viewer_id: i64,
+    sees_presence: bool,
+) -> Value {
+    if sees_presence || viewer_id == row.id {
+        public_user(state, row, viewer_id)
+    } else {
+        user_json(row, "offline", "")
+    }
+}
+
 /// The ids of the conversations `user_id` belongs to, newest activity first.
 pub(crate) async fn convo_ids_of(db: &SqlitePool, user_id: i64) -> Vec<i64> {
     logged(
@@ -246,24 +279,41 @@ pub(crate) async fn convo_users(state: &AppState, convo_id: i64, viewer_id: i64)
         .fetch_all(&state.db)
         .await,
     );
+    let presence = presence_user_ids(&state.db, viewer_id).await;
     users_by_ids(&state.db, &ids)
         .await
         .iter()
-        .map(|row| public_user(state, row, viewer_id))
+        .map(|row| seen_user(state, row, viewer_id, presence.contains(&row.id)))
         .collect()
 }
 
-/// Sends `userUpdated` to the user and to every online related user, each
-/// with their own view. Call it whenever what others see of the user changes.
+/// Sends `userUpdated` to the user and to every online user who sees the
+/// user's presence (`presence_user_ids`), each with their own view. Call it
+/// whenever what others see of the user changes.
 pub(crate) async fn broadcast_user(state: &AppState, user_id: i64) {
     let Some(row) = load_user(&state.db, user_id).await else {
         return;
     };
-    for id in related_user_ids(&state.db, user_id).await {
+    for id in presence_user_ids(&state.db, user_id).await {
         if state.hub.is_online(id) {
             let event = json!({ "type": "userUpdated", "user": public_user(state, &row, id) });
             state.hub.send_user(id, &event);
         }
+    }
+}
+
+/// The update for a connection opening or closing (or the overall idle flag
+/// changing with it): `broadcast_user`, but for a user whose preference is
+/// `invisible` only to the user's own connections (R15).
+pub(crate) async fn broadcast_connection_change(state: &AppState, user_id: i64) {
+    let Some(row) = load_user(&state.db, user_id).await else {
+        return;
+    };
+    if row.status_pref == "invisible" {
+        let event = json!({ "type": "userUpdated", "user": public_user(state, &row, user_id) });
+        state.hub.send_user(user_id, &event);
+    } else {
+        broadcast_user(state, user_id).await;
     }
 }
 

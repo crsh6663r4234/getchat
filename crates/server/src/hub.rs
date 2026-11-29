@@ -38,11 +38,18 @@ impl Hub {
         }
     }
 
-    /// Adds a (not idle) connection of `user_id`; its events arrive on the
-    /// receiver as JSON text.
-    pub(crate) fn register(&self, user_id: i64) -> (ConnId, mpsc::Receiver<String>) {
-        let (queue, receiver) = mpsc::channel(QUEUE);
+    /// Adds a (not idle) connection of `user_id` unless the user already has
+    /// `max`; its events arrive on the receiver as JSON text.
+    pub(crate) fn try_register(
+        &self,
+        user_id: i64,
+        max: usize,
+    ) -> Option<(ConnId, mpsc::Receiver<String>)> {
         let mut connections = self.lock();
+        if connections.users.get(&user_id).map_or(0, Vec::len) >= max {
+            return None;
+        }
+        let (queue, receiver) = mpsc::channel(QUEUE);
         connections.next_id += 1;
         let id = connections.next_id;
         connections.users.entry(user_id).or_default().push(Entry {
@@ -50,7 +57,7 @@ impl Hub {
             queue,
             idle: false,
         });
-        (id, receiver)
+        Some((id, receiver))
     }
 
     /// Removes a connection (also one the hub already dropped); true when
@@ -101,6 +108,12 @@ impl Hub {
         if entries.is_empty() {
             connections.users.remove(&user_id);
         }
+    }
+
+    /// How many connections the user has.
+    #[cfg(test)]
+    pub(crate) fn connection_count(&self, user_id: i64) -> usize {
+        self.lock().users.get(&user_id).map_or(0, Vec::len)
     }
 
     pub(crate) fn is_online(&self, user_id: i64) -> bool {

@@ -734,3 +734,62 @@ async fn pins_returns_at_most_the_50_newest() {
     let expected: Vec<i64> = all.iter().rev().take(50).copied().collect();
     assert_eq!(ids(&pins), expected);
 }
+
+#[tokio::test]
+async fn the_31st_action_in_a_minute_is_refused_across_connections() {
+    let server = TestServer::start().await;
+    let (token, mut a, _id_a, _b, _id_b, convo) = dm_with_token(&server).await;
+    let id = say(&mut a, convo, "x").await["id"].as_i64().unwrap();
+    for _ in 0..30 {
+        a.send(json!({ "type": "react", "id": id, "emoji": "😀" }))
+            .await;
+        a.next_event("messageUpdated").await;
+    }
+    // 30 toggles of one emoji: it is off again.
+    assert_eq!(count(&server, "reactions").await, 0);
+    a.send(json!({ "type": "react", "id": id, "emoji": "😀" }))
+        .await;
+    let error = a.next_event("error").await;
+    assert_eq!(error["message"], "Çok hızlı yazıyorsun, biraz bekle.");
+    assert_eq!(count(&server, "reactions").await, 0, "nothing was written");
+    // Another connection of the same user shares the allowance.
+    let mut other = server.ws(&token).await;
+    other.next_event("init").await;
+    other
+        .send(json!({ "type": "edit", "id": id, "text": "y" }))
+        .await;
+    assert_eq!(
+        other.next_event("error").await["message"],
+        "Çok hızlı yazıyorsun, biraz bekle."
+    );
+    // The friend actions share it too, with their own text.
+    other
+        .send(json!({ "type": "friendRequest", "name": "Kimse" }))
+        .await;
+    let answer = other.next_event("friendResult").await;
+    assert_eq!(answer["ok"], false);
+    assert_eq!(answer["message"], "Çok hızlı yapıyorsun, biraz bekle.");
+    other
+        .send(json!({ "type": "friendRemove", "userId": 9999 }))
+        .await;
+    assert_eq!(
+        other.next_event("error").await["message"],
+        "Çok hızlı yapıyorsun, biraz bekle."
+    );
+    let text: String = sqlx::query_scalar("SELECT text FROM messages WHERE id = ?")
+        .bind(id)
+        .fetch_one(&server.state().db)
+        .await
+        .unwrap();
+    assert_eq!(text, "x");
+}
+
+#[tokio::test]
+async fn typing_is_forwarded_at_most_once_per_3_seconds() {
+    let server = TestServer::start().await;
+    let (mut a, id_a, mut b, _id_b, convo) = dm(&server).await;
+    a.send(json!({ "type": "typing", "convoId": convo })).await;
+    a.send(json!({ "type": "typing", "convoId": convo })).await;
+    assert_eq!(b.next_event("typing").await["userId"], id_a);
+    b.no_event("typing", 400).await;
+}

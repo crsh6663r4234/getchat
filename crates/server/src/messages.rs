@@ -7,6 +7,7 @@
 //! database. Message ids come from AUTOINCREMENT and are never reused.
 
 use crate::{
+    admission::{allow_action, allow_rate},
     app_state::AppState,
     convos::{error, member_ids, require_member, ConvoRow},
     friends::relation,
@@ -17,7 +18,7 @@ use crate::{
     ws::Conn,
 };
 use serde_json::{json, Value};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 /// The longest message text, in characters.
 const MAX_TEXT: usize = 4000;
@@ -36,6 +37,8 @@ const AROUND_BEFORE: i64 = 30;
 const AROUND_AFTER: i64 = 20;
 /// Distinct reactions per message.
 const MAX_REACTIONS: i64 = 20;
+/// How often one user's `typing` in one conversation is forwarded.
+const TYPING_EVERY: Duration = Duration::from_secs(3);
 
 /// Posts a message of any kind (`text`, `system`, `pin`, `call`): inserts it,
 /// sets the conversation's `lastActivity`, moves the sender's read position
@@ -137,6 +140,10 @@ async fn store(
 
 /// Handles the message messages; true when `kind` is one of them.
 pub(crate) async fn handle(state: &AppState, conn: &Conn, kind: &str, msg: &Value) -> bool {
+    if matches!(kind, "react" | "edit") && !allow_action(state, conn.user_id) {
+        error(state, conn, "Çok hızlı yazıyorsun, biraz bekle.");
+        return true;
+    }
     let done = match kind {
         "history" => history(state, conn, msg).await,
         "send" => send(state, conn, msg).await,
@@ -628,6 +635,15 @@ async fn typing(state: &AppState, conn: &Conn, msg: &Value) -> Result<(), sqlx::
         .await
         .is_none()
     {
+        return Ok(());
+    }
+    // At most once per 3 s per user and conversation (R17).
+    if !allow_rate(
+        state,
+        &format!("typing:{}:{convo_id}", conn.user_id),
+        1,
+        TYPING_EVERY,
+    ) {
         return Ok(());
     }
     let event = json!({ "type": "typing", "convoId": convo_id, "userId": conn.user_id });

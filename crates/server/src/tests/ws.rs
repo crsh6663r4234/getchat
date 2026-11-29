@@ -419,6 +419,152 @@ async fn unknown_messages_are_ignored() {
     status_of(&mut socket, id, "dnd").await;
 }
 
+#[tokio::test]
+async fn the_9th_connection_of_a_user_is_closed_with_1008() {
+    let server = TestServer::start().await;
+    let (token, id) = server.register("Ayse").await;
+    let mut open = Vec::new();
+    for _ in 0..8 {
+        let mut socket = server.ws(&token).await;
+        socket.next_event("init").await;
+        open.push(socket);
+    }
+    let mut ninth = server.ws(&token).await;
+    assert_eq!(ninth.close_code().await, Some(1008));
+    assert!(server.state().hub.is_online(id));
+    // Once one closes, a new one gets in.
+    open.pop().unwrap().close().await;
+    for _ in 0..100 {
+        if server.state().hub.connection_count(id) < 8 {
+            break;
+        }
+        tokio::time::sleep(ms(20)).await;
+    }
+    let mut again = server.ws(&token).await;
+    assert_eq!(again.next_event("init").await["me"]["id"], id);
+}
+
+async fn set_pref(server: &TestServer, id: i64, status: &str) {
+    sqlx::query("UPDATE users SET status_pref = ? WHERE id = ?")
+        .bind(status)
+        .bind(id)
+        .execute(&server.state().db)
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn invisible_connect_and_disconnect_reach_only_own_connections() {
+    let server = TestServer::start().await;
+    let (token_a, a) = server.register("Ayse").await;
+    let (token_b, b) = server.register("Berk").await;
+    server.insert_friendship(a, b, "accepted").await;
+    set_pref(&server, a, "invisible").await;
+    let mut socket_b = server.ws(&token_b).await;
+    socket_b.next_event("init").await;
+    user_update(&mut socket_b, b, |_| true).await;
+
+    // The first connection hears its own update; the friend hears nothing.
+    let mut first = server.ws(&token_a).await;
+    first.next_event("init").await;
+    status_of(&mut first, a, "invisible").await;
+    socket_b.no_event("userUpdated", 400).await;
+
+    // A second connection while the first is idle: the first one sees it.
+    first.send(json!({ "type": "idle", "idle": true })).await;
+    let mut second = server.ws(&token_a).await;
+    second.next_event("init").await;
+    status_of(&mut first, a, "invisible").await;
+    socket_b.no_event("userUpdated", 400).await;
+
+    // Closing the busy one makes the user idle, closing the last one
+    // offline: neither reaches the friend.
+    second.close().await;
+    status_of(&mut first, a, "invisible").await;
+    first.close().await;
+    wait_offline(&server, a).await;
+    socket_b.no_event("userUpdated", 400).await;
+}
+
+#[tokio::test]
+async fn a_pending_requester_gets_no_live_status() {
+    let server = TestServer::start().await;
+    let (token_a, _) = server.register("Ayse").await;
+    let (token_b, b) = server.register("Berk").await;
+    let mut socket_b = server.ws(&token_b).await;
+    socket_b.next_event("init").await;
+    socket_b
+        .send(json!({ "type": "setStatus", "status": "dnd", "customStatus": "Toplantıda" }))
+        .await;
+    status_of(&mut socket_b, b, "dnd").await;
+    let mut socket_a = server.ws(&token_a).await;
+    socket_a.next_event("init").await;
+
+    socket_a
+        .send(json!({ "type": "friendRequest", "name": "Berk" }))
+        .await;
+    let out = socket_a.next_event("friendUpdate").await;
+    assert_eq!(out["relation"], "outgoing");
+    assert_eq!(out["user"]["status"], "offline", "{out}");
+    assert_eq!(out["user"]["customStatus"], "", "{out}");
+    let incoming = socket_b.next_event("friendUpdate").await;
+    assert_eq!(incoming["user"]["status"], "offline", "{incoming}");
+
+    // No presence or profile updates go to the pending side.
+    socket_b
+        .send(json!({ "type": "setStatus", "status": "online", "customStatus": "x" }))
+        .await;
+    socket_b
+        .send(json!({ "type": "updateProfile", "about": "merhaba" }))
+        .await;
+    socket_b.close().await;
+    wait_offline(&server, b).await;
+    socket_a.no_event("userUpdated", 400).await;
+
+    // Nor does a fresh init show the pending user's live status.
+    let mut socket_b = server.ws(&token_b).await;
+    socket_b.next_event("init").await;
+    let mut again = server.ws(&token_a).await;
+    let init = again.next_event("init").await;
+    let b_view = init["users"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|user| user["id"] == b)
+        .unwrap()
+        .clone();
+    assert_eq!(b_view["status"], "offline", "{b_view}");
+    assert_eq!(b_view["customStatus"], "", "{b_view}");
+}
+
+#[tokio::test]
+async fn a_dm_partner_who_is_no_longer_a_friend_gets_no_presence() {
+    let server = TestServer::start().await;
+    let (token_a, a) = server.register("Ayse").await;
+    let (token_b, b) = server.register("Berk").await;
+    server.insert_friendship(a, b, "accepted").await;
+    let mut socket_a = server.ws(&token_a).await;
+    socket_a.next_event("init").await;
+    socket_a
+        .send(json!({ "type": "openDm", "userId": b }))
+        .await;
+    socket_a.next_event("convoUpdated").await;
+    socket_a
+        .send(json!({ "type": "friendRemove", "userId": b }))
+        .await;
+    socket_a.next_event("friendUpdate").await;
+
+    let mut socket_b = server.ws(&token_b).await;
+    socket_b.next_event("init").await;
+    socket_b
+        .send(json!({ "type": "setStatus", "status": "dnd", "customStatus": "x" }))
+        .await;
+    status_of(&mut socket_b, b, "dnd").await;
+    socket_b.close().await;
+    wait_offline(&server, b).await;
+    socket_a.no_event("userUpdated", 400).await;
+}
+
 #[test]
 fn mention_rule() {
     use crate::model::mentions;

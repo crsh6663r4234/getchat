@@ -135,20 +135,23 @@ async fn open_dm_reuses_the_existing_one() {
 }
 
 #[tokio::test]
-async fn open_dm_only_with_related_users() {
+async fn open_dm_only_with_accepted_friends() {
     let server = TestServer::start().await;
     let (mut a, id_a) = online(&server, "Ayse").await;
     let (_, stranger) = online(&server, "Cem").await;
     let (_, pending) = online(&server, "Deniz").await;
+    let (_, friend) = online(&server, "Ece").await;
     server.insert_friendship(id_a, pending, "pending").await;
+    befriend(&server, id_a, friend).await;
     a.send(json!({ "type": "openDm", "userId": stranger }))
         .await;
     a.send(json!({ "type": "openDm", "userId": id_a })).await;
     a.send(json!({ "type": "openDm", "userId": 9999 })).await;
+    // A pending request is not enough.
+    a.send(json!({ "type": "openDm", "userId": pending })).await;
     a.no_event("convoUpdated", 400).await;
     assert_eq!(count(&server, "convos").await, 0);
-    // A pending request makes the two related.
-    a.send(json!({ "type": "openDm", "userId": pending })).await;
+    a.send(json!({ "type": "openDm", "userId": friend })).await;
     a.next_event("convoUpdated").await;
     assert_eq!(count(&server, "convos").await, 1);
 }

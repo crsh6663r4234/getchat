@@ -6,14 +6,8 @@
 //! racing requests are settled by the database and not by a look beforehand.
 
 use crate::{
-    app_state::AppState,
-    friends::relation,
-    messages::post_message,
-    model::{related_user_ids, send_convo_updated},
-    now_ms,
-    text::clean,
-    uploads::upload_exists,
-    ws::Conn,
+    app_state::AppState, friends::relation, messages::post_message, model::send_convo_updated,
+    now_ms, text::clean, uploads::upload_exists, ws::Conn,
 };
 use serde_json::{json, Value};
 use sqlx::SqlitePool;
@@ -123,9 +117,9 @@ pub(crate) fn error(state: &AppState, conn: &Conn, message: &str) {
 }
 
 /// The DM of `me` and `other`, created hidden for `other` when missing, and
-/// shown again for `me`; None when `other` is not a related user.
+/// shown again for `me`; None when `other` is not an accepted friend (R14).
 async fn open_dm(state: &AppState, me: i64, other: i64) -> Result<Option<i64>, sqlx::Error> {
-    if other == me || !related_user_ids(&state.db, me).await.contains(&other) {
+    if other == me || relation(&state.db, me, other).await != Some("friend") {
         return Ok(None);
     }
     let key = format!("{}:{}", me.min(other), me.max(other));

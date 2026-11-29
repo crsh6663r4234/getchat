@@ -4,8 +4,10 @@
 
 use crate::{
     accounts::{user_by_id, UserRow, USER_COLUMNS},
+    admission::allow_action,
     app_state::AppState,
-    model::public_user,
+    convos::error,
+    model::{public_user, user_json},
     now_ms,
     text::{clean, name_key},
     ws::Conn,
@@ -17,9 +19,23 @@ use sqlx::SqlitePool;
 const MAX_NAME: usize = 24;
 /// How often a request looks again after the row changed under it.
 const ATTEMPTS: usize = 5;
+/// The refusal when the user's action allowance is used up.
+const TOO_FAST: &str = "Çok hızlı yapıyorsun, biraz bekle.";
 
 /// Handles the friend messages; true when `kind` is one of them.
 pub(crate) async fn handle(state: &AppState, conn: &Conn, kind: &str, msg: &Value) -> bool {
+    if !matches!(kind, "friendRequest" | "friendRespond" | "friendRemove") {
+        return false;
+    }
+    if !allow_action(state, conn.user_id) {
+        // A request is answered where the form waits for it.
+        if kind == "friendRequest" {
+            answer(state, conn, false, TOO_FAST);
+        } else {
+            error(state, conn, TOO_FAST);
+        }
+        return true;
+    }
     let done = match kind {
         "friendRequest" => request(state, conn, msg).await,
         "friendRespond" => respond(state, conn, msg).await,
@@ -267,7 +283,12 @@ async fn tell(
         "type": "friendUpdate",
         "userId": other.id,
         "relation": relation,
-        "user": public_user(state, other, to.id),
+        // A pending side does not see the other's live status (R14).
+        "user": if relation == "friend" {
+            public_user(state, other, to.id)
+        } else {
+            user_json(other, "offline", "")
+        },
     });
     if let Some(name) = from {
         event["from"] = json!(name);

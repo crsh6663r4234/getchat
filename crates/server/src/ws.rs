@@ -8,7 +8,8 @@ use crate::{
     hub::ConnId,
     messages,
     model::{
-        broadcast_user, convo_ids_of, public_convo, public_user, related_user_ids, users_by_ids,
+        broadcast_connection_change, convo_ids_of, presence_user_ids, public_convo, public_user,
+        related_user_ids, seen_user, users_by_ids,
     },
     profile,
 };
@@ -23,6 +24,9 @@ const CLOSE_GRACE: Duration = Duration::from_secs(1);
 const CLOSE_GOING_AWAY: u16 = 1001;
 const CLOSE_POLICY: u16 = 1008;
 const CLOSE_UNKNOWN_TOKEN: u16 = 4001;
+
+/// The most open connections one user may have (R17).
+const MAX_CONNECTIONS: usize = 8;
 
 /// One live connection, as the message handlers see it.
 pub(crate) struct Conn {
@@ -112,20 +116,23 @@ impl Drop for Registration {
             let state = self.state.clone();
             let user_id = self.user_id;
             if let Ok(runtime) = tokio::runtime::Handle::try_current() {
-                runtime.spawn(async move { broadcast_user(&state, user_id).await });
+                runtime.spawn(async move { broadcast_connection_change(&state, user_id).await });
             }
         }
     }
 }
 
 /// Serves an authenticated connection; the close code to send when the
-/// server ends it, None when the client did.
+/// server ends it, None when the client did. A user who already has
+/// `MAX_CONNECTIONS` gets 1008 before `init`.
 async fn run(state: &AppState, socket: &mut WebSocket, user: UserRow) -> Option<u16> {
     let keepalive = state.keepalive;
     // What others see changes when this is the first connection, or when
     // every other connection was idle.
     let visible_change = !state.hub.is_online(user.id) || state.hub.is_idle(user.id);
-    let (id, mut queue) = state.hub.register(user.id);
+    let Some((id, mut queue)) = state.hub.try_register(user.id, MAX_CONNECTIONS) else {
+        return Some(CLOSE_POLICY);
+    };
     let registration = Registration {
         state: state.clone(),
         user_id: user.id,
@@ -141,7 +148,7 @@ async fn run(state: &AppState, socket: &mut WebSocket, user: UserRow) -> Option<
         return None;
     }
     if visible_change {
-        broadcast_user(state, user.id).await;
+        broadcast_connection_change(state, user.id).await;
     }
 
     let mut ping = tokio::time::interval(keepalive.interval);
@@ -213,10 +220,11 @@ async fn dispatch(state: &AppState, conn: &Conn, text: &str) {
 
 /// `init {me, users, friends, convos, iceServers}`.
 async fn init_event(state: &AppState, user: &UserRow) -> Value {
+    let presence = presence_user_ids(&state.db, user.id).await;
     let users: Vec<Value> = users_by_ids(&state.db, &related_user_ids(&state.db, user.id).await)
         .await
         .iter()
-        .map(|row| public_user(state, row, user.id))
+        .map(|row| seen_user(state, row, user.id, presence.contains(&row.id)))
         .collect();
     let mut convos = Vec::new();
     for convo_id in convo_ids_of(&state.db, user.id).await {
