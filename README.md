@@ -25,7 +25,7 @@ Everyone starts with empty accounts after the move from GhostChat. Old GhostChat
 
 The app checks for signed updates at startup and every six hours. You can also check from **Ayarlar → Güncellemeler**, where **Beta güncellemeleri** opts in to the beta channel ([docs/UPDATES.md](docs/UPDATES.md)).
 
-Out of the box the app runs a private server on your PC, reachable only from that PC. To chat between computers, everyone sets the same server address in **Ayarlar → Sunucu adresi**.
+With no server address saved, the app connects to the Muhabbet server at https://ghost-cassper.duckdns.org. The private server built into the app (reachable only from that PC) is used only when you choose **Bu bilgisayar** in **Ayarlar → Sunucu adresi**. To chat between computers, everyone uses the same server address.
 
 ## Run your own server (Windows)
 

@@ -63,12 +63,12 @@ See [server.env.example](../server.env.example) for placeholders. Do not place r
 
 ## Operational limits
 
-The server has health endpoint `GET /health` (it reports `status`, `service` and the server `version`; the self-updater depends on it), `GET /api/info` (name, version, whether an invite code is needed), SQLite WAL mode, versioned migrations, a five-second SQLite busy timeout, and graceful Ctrl+C shutdown. It does not include a TLS listener, clustered presence, replicated rate limits (without Redis), scheduled backups (it only backs up before a migration and keeps the three newest of those), metrics, or an operations dashboard. Use one server process per database.
+The server has health endpoint `GET /health` (it reports `status`, `service` and the server `version`; the self-updater depends on it), `GET /api/info` (name, version, whether an invite code is needed), SQLite WAL mode, versioned migrations, a five-second SQLite busy timeout, and graceful Ctrl+C shutdown. It does not include a TLS listener, clustered presence, replicated rate limits (with or without Redis, the sign-up, key-login, upload, action and WebSocket limits count in one process; Redis only shares the general request limit), scheduled backups (it only backs up before a migration and keeps the three newest of those), metrics, or an operations dashboard. Use one server process per database.
 
 Run exactly one server process: online state, WebSocket connections and the in-process rate limits live in that process's memory. A reverse proxy must pass WebSocket upgrades on `/ws`. Restarting the server disconnects the clients for a moment; they reconnect by themselves.
 
 ### Known limitations
 
-- A crash or power cut during an upload can leave a `<random>.part` file in the upload folder. Nothing sweeps them; delete `*.part` files there by hand while the server is stopped.
-- Uploaded files are not deleted when the message, the group or the account that used them goes away.
-- The sign-up and key-login limits are per process and reset when the server restarts, with or without Redis. Redis only adds the general request limit (200 per second overall, 600 per minute per session or client address).
+- A crash or power cut during an upload can leave a `<random>.upload.part` file in the upload folder. The upload sweep (at start-up and every hour) deletes such files once they are older than 1 hour.
+- The same sweep deletes uploads older than 24 hours that no message attachment, avatar or group icon references, so a file whose message, group or account went away is deleted at the next sweep after that. A file uploaded but never used is deleted after 24 hours.
+- The sign-up, key-login, upload (60 per hour per user) and action limits are per process and reset when the server restarts, with or without Redis. Redis only adds the general request limit (200 per second overall, 600 per minute per session or client address).

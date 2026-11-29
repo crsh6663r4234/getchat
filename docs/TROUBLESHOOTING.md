@@ -25,7 +25,7 @@ Both people must use the same server. Friend requests go by name; there is no us
 
 ## I lost access to an account
 
-Only the recovery key can restore the account. GhostChat cannot reset the key.
+Only the recovery key can restore the account. Muhabbet cannot reset the key.
 
 ## The server can read my messages
 
