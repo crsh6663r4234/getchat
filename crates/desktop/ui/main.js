@@ -13,7 +13,7 @@ const invoke = window.__TAURI__?.core?.invoke;
 const COLORS = ['#e8590c', '#2f9e44', '#1971c2', '#c2255c', '#7048e8', '#0c8599', '#e67700', '#5c940d'];
 const PREFS_KEY = 'muhabbet.prefs';
 const MAX_UPLOAD = 100 * 1024 * 1024;
-const sessions = createSessionStore(isTauri ? { invoke } : { storage: localStorage });
+const sessions = createSessionStore(isTauri ? { invoke, localBase: () => S.localBase } : { storage: localStorage });
 
 // ================= Durum =================
 const S = {

@@ -253,6 +253,25 @@ test('the Tauri session store uses the credential commands with {serverKey}', as
   assert.equal(storage.data.size, 0, 'nothing in localStorage on the Tauri path');
 });
 
+test('the local server choice keys its credentials by LOCAL_SENTINEL, not by the port', async () => {
+  const { createSessionStore, serverKey, LOCAL_SENTINEL } = await importCopy('session.js');
+  const calls = [];
+  const invoke = async (cmd, args) => { calls.push([cmd, args]); return null; };
+  let localBase = 'http://127.0.0.1:50001';
+  const store = createSessionStore({ invoke, localBase: () => localBase });
+  const sentinelKey = await serverKey(LOCAL_SENTINEL);
+  await store.saveToken('http://127.0.0.1:50001', 'tok');
+  localBase = 'http://127.0.0.1:61234';
+  await store.saveToken('http://127.0.0.1:61234', 'tok');
+  assert.deepEqual(calls.map((c) => c[1].serverKey), [sentinelKey, sentinelKey], 'two loopback ports give the same store key');
+  calls.length = 0;
+  await store.saveToken('https://a.example', 'tok');
+  const remoteKey = await serverKey('https://a.example');
+  assert.notEqual(remoteKey, sentinelKey);
+  assert.deepEqual(calls.map((c) => c[1].serverKey), [remoteKey], 'a remote base keeps its own key');
+  assert.match(fs.readFileSync(path.join(ui, 'main.js'), 'utf8'), /createSessionStore\(isTauri \? \{ invoke, localBase: \(\) => S\.localBase \}/, 'main.js passes the local base to the store');
+});
+
 test('the Tauri session store reports credential errors in Turkish', async () => {
   const { createSessionStore } = await importCopy('session.js');
   const invoke = async () => { throw 'Windows could not store the credential in Credential Manager.'; };

@@ -38,10 +38,16 @@ const READ_FAILED = 'Kayıtlı hesap bilgisi okunamadı.';
 const SAVE_FAILED = 'Hesap bilgisi kaydedilemedi.';
 const DELETE_FAILED = 'Hesap bilgisi silinemedi.';
 
-export function createSessionStore({ invoke, storage } = {}) {
+// Yerel sunucunun adresi her açılışta başka bir porttur; kayıtlı bilgisi
+// porta göre değil LOCAL_SENTINEL'e göre saklanır ki yeniden başlatınca kaybolmasın.
+export function createSessionStore({ invoke, storage, localBase } = {}) {
   if (invoke) {
+    const keyFor = (base) => {
+      const local = localBase ? normBase(localBase()) : '';
+      return serverKey(local && normBase(base) === local ? LOCAL_SENTINEL : base);
+    };
     const call = async (message, cmd, base, extra) => {
-      const key = await serverKey(base);
+      const key = await keyFor(base);
       try { return await invoke(cmd, { serverKey: key, ...extra }); }
       catch (err) { console.warn(cmd, err); throw new Error(message); }
     };

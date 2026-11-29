@@ -179,7 +179,7 @@ fn app_database_path(app: &tauri::AppHandle) -> Result<PathBuf, Box<dyn std::err
 
 #[cfg(any(windows, test))]
 const RUN_VALUE: &str = "Muhabbet";
-#[cfg(any(windows, test))]
+#[cfg(all(windows, not(debug_assertions)))]
 const OLD_RUN_VALUE: &str = "GhostChat";
 
 /// What to do with the two Run values at start-up: `(write Muhabbet, delete
@@ -187,7 +187,7 @@ const OLD_RUN_VALUE: &str = "GhostChat";
 /// choice made there is carried over to the `Muhabbet` value and the old value
 /// is removed. Muhabbet is also rewritten when it names another command (the
 /// app moved).
-#[cfg(any(windows, test))]
+#[cfg(any(all(windows, not(debug_assertions)), test))]
 fn run_entry_repair(
     ghostchat: Option<&str>,
     muhabbet: Option<&str>,
@@ -269,8 +269,9 @@ fn set_start_at_login(enabled: bool) -> Result<(), String> {
 
 /// Carries a start-at-login choice made in GhostChat over to Muhabbet (see
 /// `run_entry_repair`). This is the only place that touches GhostChat's Run
-/// value, and it only deletes it.
-#[cfg(windows)]
+/// value, and it only deletes it. Release builds only (R19): a development
+/// build must not rewrite the owner's Run values.
+#[cfg(all(windows, not(debug_assertions)))]
 fn repair_run_entries() -> Result<(), String> {
     use winreg::{enums::HKEY_CURRENT_USER, RegKey};
 
@@ -315,7 +316,7 @@ fn main() {
     #[cfg(all(windows, not(debug_assertions)))]
     install_panic_dialog();
 
-    #[cfg(windows)]
+    #[cfg(all(windows, not(debug_assertions)))]
     if let Err(error) = repair_run_entries() {
         eprintln!("Muhabbet could not update its start-at-login entry: {error}");
     }

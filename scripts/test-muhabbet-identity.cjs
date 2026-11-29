@@ -85,6 +85,33 @@ test('desktop_commands_are_the_phase1_set', () => {
   }
 });
 
+test('the beta release titles and notes say Muhabbet, with the stable Muhabbet paragraph', () => {
+  const beta = read('.github/workflows/release-beta.yml');
+  const stable = read('.github/workflows/release.yml');
+  const paragraph = stable.split(/\r?\n/).find(line => line.includes('**GhostChat artık Muhabbet.**'));
+  assert.ok(paragraph, 'release.yml has the Muhabbet paragraph');
+  assert.ok(beta.split(/\r?\n/).some(line => line.trim() === paragraph.trim()), 'the beta notes carry the same paragraph');
+  assert.match(beta, /notes = "Muhabbet \$\(\$config\.version\) beta \(\$releaseTag\)"/);
+  assert.match(beta, /## Muhabbet \$\(\$config\.version\) beta \(\$releaseTag\)/);
+  assert.match(beta, /--title "Muhabbet \$releaseTag"/);
+  assert.match(beta, /--title "Muhabbet beta feed"/);
+  assert.ok(!/--title "GhostChat/.test(beta), 'no release title says GhostChat');
+});
+
+test('the start-at-login repair runs only in release builds', () => {
+  const text = read('crates/desktop/src/main.rs');
+  const calls = [...text.matchAll(/^(.*)\brepair_run_entries\(\)(?!\s*->)/gm)];
+  assert.ok(calls.length >= 1, 'repair_run_entries() is called');
+  for (const call of calls) {
+    const before = text.slice(0, call.index).trimEnd().split('\n');
+    const attribute = before[before.length - 1].trim();
+    assert.match(attribute, /^#\[cfg\(.*not\(debug_assertions\).*\)\]$/, `the call is gated by cfg(not(debug_assertions)), found: ${attribute}`);
+  }
+  const definition = text.match(/((?:#\[[^\n]*\]\s*\n)*)fn repair_run_entries\(\)/);
+  assert.ok(definition, 'repair_run_entries is defined');
+  assert.match(definition[1], /not\(debug_assertions\)/, 'the function itself is release-only');
+});
+
 let failed = 0;
 for (const { name, fn } of tests) {
   try { fn(); console.log(`ok - ${name}`); } catch (error) { failed++; console.error(`not ok - ${name}\n  ${error.message}`); }
