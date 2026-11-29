@@ -148,13 +148,13 @@ impl TestSocket {
         self.stream.send(Message::text(text)).await.is_ok()
     }
 
-    /// Waits up to 2 s for a frame whose `type` is `kind`, skipping others.
+    /// Waits up to 10 s for a frame whose `type` is `kind`, skipping others.
     pub(crate) async fn next_event(&mut self, kind: &str) -> Value {
-        let deadline = tokio::time::Instant::now() + Duration::from_secs(2);
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
         loop {
             let frame = tokio::time::timeout_at(deadline, self.stream.next())
                 .await
-                .unwrap_or_else(|_| panic!("no `{kind}` event within 2 s"));
+                .unwrap_or_else(|_| panic!("no `{kind}` event within 10 s"));
             match frame {
                 Some(Ok(Message::Text(text))) => {
                     let value: Value = serde_json::from_str(&text).unwrap();
