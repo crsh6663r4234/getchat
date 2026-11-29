@@ -10,8 +10,8 @@ const { spawnSync } = require('node:child_process');
 const root = path.join(__dirname, '..');
 const stablePath = path.join(root, '.github/workflows/release.yml');
 const betaPath = path.join(root, '.github/workflows/release-beta.yml');
-const stableText = fs.readFileSync(stablePath, 'utf8');
-const betaText = fs.readFileSync(betaPath, 'utf8');
+const stableText = fs.readFileSync(stablePath, 'utf8').replace(/\r\n/g, '\n');
+const betaText = fs.readFileSync(betaPath, 'utf8').replace(/\r\n/g, '\n');
 
 // YAML is parsed with Python's PyYAML when it is installed (CI runners and
 // the dev container have it); the text checks below run either way.

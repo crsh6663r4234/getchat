@@ -615,6 +615,23 @@ select { color: var(--text); }
 .toasts { z-index: 120; }
 .tip { z-index: 121; }
 
+.incoming-call {
+  position: fixed;
+  z-index: 100;
+  inset: 16px 16px auto auto;
+  max-width: calc(100% - 32px);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  background: var(--bg-0);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, .4);
+}
+.incoming-call strong { overflow-wrap: anywhere; }
+
 /* Güncelleme: zorunlu ekran açılış ekranının (100) üstünde, pencerelerin (110) altında. */
 .update-gate { position: fixed; inset: 0; z-index: 105; background: var(--bg-0); display: grid; place-content: center; justify-items: center; gap: 14px; padding: 24px; text-align: center; }
 .update-gate h2 { margin: 6px 0 0; font-size: 22px; }

@@ -22,6 +22,9 @@ pub struct AppState {
     pub(crate) send_limit: SendLimit,
     /// The live WebSocket connections.
     pub(crate) hub: hub::Hub,
+    pub(crate) calls: Arc<Mutex<HashMap<i64, calls::Room>>>,
+    pub(crate) call_membership_gate: Arc<tokio::sync::Mutex<()>>,
+    pub(crate) call_media: Option<crate::call_media::MediaWorker>,
 }
 
 /// Server-side WebSocket timings. Tunnels such as Cloudflare close a
@@ -91,6 +94,9 @@ pub async fn build_state_with_attachment_dir(db: SqlitePool, attachment_dir: Pat
         keepalive: Keepalive::default(),
         send_limit: SendLimit::default(),
         hub: hub::Hub::default(),
+        calls: Arc::default(),
+        call_membership_gate: Arc::default(),
+        call_media: None,
     }
 }
 

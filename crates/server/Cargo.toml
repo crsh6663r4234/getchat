@@ -22,6 +22,7 @@ reqwest.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
 sqlx.workspace = true
+str0m = { version = "=0.26.0", default-features = false, features = ["rust-crypto"] }
 tokio.workspace = true
 tower-http.workspace = true
 tracing.workspace = true
@@ -30,7 +31,7 @@ uuid.workspace = true
 
 [dev-dependencies]
 # The self-update tests sign test builds with it.
-ed25519-dalek = { version = "2.2.0", default-features = false, features = ["std"] }
+aws-lc-rs = "1"
 # The WebSocket tests talk to the server with a real client.
 futures-util = { version = "0.3.34", default-features = false, features = ["sink", "std"] }
 tokio-tungstenite = "0.24.0"

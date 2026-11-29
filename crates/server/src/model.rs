@@ -260,12 +260,14 @@ async fn load_user(db: &SqlitePool, id: i64) -> Option<UserRow> {
 /// not exist or the viewer is not a member.
 pub(crate) async fn public_convo(state: &AppState, convo_id: i64, viewer_id: i64) -> Option<Value> {
     let viewer = load_user(&state.db, viewer_id).await?;
-    convo_for(&state.db, convo_id, &viewer)
+    let mut convo = convo_for(&state.db, convo_id, &viewer)
         .await
         .unwrap_or_else(|error| {
             tracing::error!(%error, "could not load a conversation");
             None
-        })
+        })?;
+    convo["call"] = crate::calls::active_call(state, convo_id);
+    Some(convo)
 }
 
 /// The member user objects of a conversation as `viewer_id` sees them.

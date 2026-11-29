@@ -112,6 +112,7 @@ impl Drop for Registration {
         let hub = &self.state.hub;
         let was_idle = hub.is_idle(self.user_id);
         let last = hub.unregister(self.user_id, self.conn);
+        calls::disconnect(&self.state, self.user_id, self.conn);
         if last || hub.is_idle(self.user_id) != was_idle {
             let state = self.state.clone();
             let user_id = self.user_id;
@@ -215,7 +216,9 @@ async fn dispatch(state: &AppState, conn: &Conn, text: &str) {
     if convos::handle(state, conn, kind, &msg).await {
         return;
     }
-    messages::handle(state, conn, kind, &msg).await;
+    if !calls::handle(state, conn, kind, &msg).await {
+        messages::handle(state, conn, kind, &msg).await;
+    }
 }
 
 /// `init {me, users, friends, convos, iceServers}`.

@@ -6,6 +6,7 @@ use super::*;
 mod accounts;
 mod admission;
 mod basics;
+mod calls;
 mod convos;
 mod database;
 mod friends;

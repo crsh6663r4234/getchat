@@ -190,17 +190,27 @@ function onEvent(ev) {
       return;
     }
     case 'convoRemoved': {
+      dismissCallRing(ev.convoId);
       S.convos.delete(ev.convoId);
       if (S.convoId === ev.convoId) showFriends();
       renderConvoList();
       return;
     }
-    // Aramalar 2. aşamada gelir: call* olayları yok sayılır.
+    case 'callUpdated': {
+      const convo = S.convos.get(ev.convoId);
+      if (convo) convo.call = ev.call;
+      if (!ev.call) dismissCallRing(ev.convoId);
+      if (S.convoId === ev.convoId) renderTopbar();
+      return;
+    }
+    case 'callRing': return showCallRing(ev);
+    case 'callRingDismissed': return dismissCallRing(ev.convoId, ev.callId);
     case 'error': toast(ev.message); return;
   }
 }
 
 function onInit(ev) {
+  for (const convoId of callRings.keys()) dismissCallRing(convoId);
   const firstTime = !S.me;
   S.me = ev.me;
   S.users = mergeUsers(new Map(), ev.users);
@@ -401,6 +411,7 @@ function renderTopbar() {
       h('b', { onclick: (e) => (o ? showMiniProfile(o.id, e.currentTarget) : editGroup(c)) }, convoTitle(c)),
       o?.customStatus ? h('small', {}, '· ' + o.customStatus) : null),
     h('div', { class: 'top-actions' },
+      callAction(c),
       h('button', { class: 'icon-btn', type: 'button', 'data-tip': 'Sabitlenmiş mesajlar', 'data-tip-place': 'bottom', id: 'pins-btn', onclick: () => send({ type: 'pins', convoId: c.id }) }, icon('pin', 22)),
       c.kind === 'group' ? h('button', { class: 'icon-btn', type: 'button', 'data-tip': 'Gruba arkadaş ekle', 'data-tip-place': 'bottom', onclick: () => groupAddDialog(c) }, icon('plus', 22)) : null,
       h('button', { class: 'icon-btn' + (S.prefs.sidePanel ? ' active' : ''), type: 'button', 'data-tip': c.kind === 'group' ? 'Üye listesini göster/gizle' : 'Kullanıcı profilini göster/gizle', 'data-tip-place': 'bottom',
@@ -409,6 +420,34 @@ function renderTopbar() {
         { label: 'Grubu düzenle', icon: 'edit', onClick: () => editGroup(c) },
         { label: 'Gruptan ayrıl', danger: true, onClick: () => leaveGroup(c) },
       ]) }, icon('more', 22)) : null));
+}
+
+const callRings = new Map();
+
+function dismissCallRing(convoId, callId) {
+  const ring = callRings.get(convoId);
+  if (!ring || (callId !== undefined && ring.id !== callId)) return;
+  ring.card.remove();
+  callRings.delete(convoId);
+}
+
+function showCallRing({ convoId, callId, callerId }) {
+  dismissCallRing(convoId);
+  const respond = (type) => send({ type, convoId, callId });
+  const card = h('section', { class: 'incoming-call', role: 'region', 'aria-label': 'Gelen arama' },
+    h('strong', {}, `${user(callerId).name} arıyor`),
+    h('button', { type: 'button', class: 'btn primary small', onclick: () => respond('callAccept') }, 'Kabul et'),
+    h('button', { type: 'button', class: 'btn small', onclick: () => respond('callReject') }, 'Reddet'));
+  callRings.set(convoId, { id: callId, card });
+  document.body.append(card);
+}
+
+function callAction(convo) {
+  const joined = convo.call?.participants.some(({ userId }) => userId === S.me.id);
+  const type = joined ? 'callLeave' : convo.call ? 'callJoin' : 'callStart';
+  const label = joined ? 'Aramadan ayrıl' : convo.call ? 'Aramaya katıl' : 'Ara';
+  return h('button', { type: 'button', class: 'btn small',
+    onclick: () => send({ type, convoId: convo.id, callId: convo.call?.id }) }, icon('phone', 18), label);
 }
 
 function profileCard(u, { mini } = {}) {

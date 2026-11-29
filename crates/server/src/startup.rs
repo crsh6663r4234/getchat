@@ -44,16 +44,28 @@ pub async fn run_standalone(
         });
     let mut state = build_state_with_attachment_dir(db, attachment_dir).await;
     state.invite_code = invite_code_from_env();
+    if let Some(advertised_ip) = env::var_os("GHOSTCHAT_MEDIA_ADVERTISE_IP") {
+        let ip: IpAddr = advertised_ip.to_string_lossy().parse()?;
+        let port = match env::var("GHOSTCHAT_MEDIA_UDP_PORT") {
+            Ok(value) => value.parse()?,
+            Err(env::VarError::NotPresent) => 38242,
+            Err(error) => return Err(error.into()),
+        };
+        state.call_media = Some(call_media::MediaWorker::start(
+            SocketAddr::new(addr.ip(), port),
+            SocketAddr::new(ip, port),
+        )?);
+    }
     // `control` lives as long as this loop, so `wanted` never closes.
     let (control, mut signals) = self_update::ServeControl::new();
     if let Some(channel) = self_update {
-        // This server relays no calls, so the self-update never waits for one.
+        let rooms = Arc::clone(&state.calls);
         self_update::start(
             state.db.clone(),
             database_path.to_owned(),
             addr,
             control.clone(),
-            Arc::new(|| false),
+            Arc::new(move || rooms.lock().map_or(true, |active| !active.is_empty())),
             channel,
         );
     }

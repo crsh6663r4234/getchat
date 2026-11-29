@@ -990,7 +990,7 @@ pub fn start(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ed25519_dalek::{Signer, SigningKey};
+    use aws_lc_rs::signature::{Ed25519KeyPair as SigningKey, KeyPair};
     use std::{collections::HashMap, sync::Mutex};
 
     /// A fixed test build; its BLAKE2b-512 digest is precomputed because
@@ -1007,14 +1007,14 @@ mod tests {
     }
 
     fn test_key(seed: u8) -> SigningKey {
-        SigningKey::from_bytes(&[seed; 32])
+        SigningKey::from_seed_unchecked(&[seed; 32]).unwrap()
     }
 
     /// base64 of a minisign public key file, as in tauri.conf.json.
     fn public_key_of(key: &SigningKey) -> String {
         let mut raw = b"Ed".to_vec();
         raw.extend_from_slice(&KEY_ID);
-        raw.extend_from_slice(key.verifying_key().as_bytes());
+        raw.extend_from_slice(key.public_key().as_ref());
         STANDARD.encode(format!(
             "untrusted comment: minisign public key: test\n{}\n",
             STANDARD.encode(raw)
@@ -1024,19 +1024,19 @@ mod tests {
     /// A Tauri `.sig` file over PAYLOAD: base64 of a prehashed minisign
     /// signature file.
     fn signature_of_payload(key: &SigningKey) -> Vec<u8> {
-        let signature = key.sign(&hex(PAYLOAD_BLAKE2B)).to_bytes();
+        let signature = key.sign(&hex(PAYLOAD_BLAKE2B));
         let trusted = "timestamp:1793700000\tfile:ghostchat-server-windows-x64.exe";
-        let mut global_input = signature.to_vec();
+        let mut global_input = signature.as_ref().to_vec();
         global_input.extend_from_slice(trusted.as_bytes());
-        let global = key.sign(&global_input).to_bytes();
+        let global = key.sign(&global_input);
         let mut line = b"ED".to_vec();
         line.extend_from_slice(&KEY_ID);
-        line.extend_from_slice(&signature);
+        line.extend_from_slice(signature.as_ref());
         STANDARD
             .encode(format!(
                 "untrusted comment: signature from tauri secret key\n{}\ntrusted comment: {trusted}\n{}\n",
                 STANDARD.encode(line),
-                STANDARD.encode(global)
+                STANDARD.encode(global.as_ref())
             ))
             .into_bytes()
     }
@@ -1044,18 +1044,18 @@ mod tests {
     /// A legacy (non-prehashed) minisign signature over any `data`, which
     /// `verify_signature` also accepts.
     fn legacy_signature_of(key: &SigningKey, data: &[u8], trusted: &str) -> Vec<u8> {
-        let signature = key.sign(data).to_bytes();
-        let mut global_input = signature.to_vec();
+        let signature = key.sign(data);
+        let mut global_input = signature.as_ref().to_vec();
         global_input.extend_from_slice(trusted.as_bytes());
-        let global = key.sign(&global_input).to_bytes();
+        let global = key.sign(&global_input);
         let mut line = b"Ed".to_vec();
         line.extend_from_slice(&KEY_ID);
-        line.extend_from_slice(&signature);
+        line.extend_from_slice(signature.as_ref());
         STANDARD
             .encode(format!(
                 "untrusted comment: signature from tauri secret key\n{}\ntrusted comment: {trusted}\n{}\n",
                 STANDARD.encode(line),
-                STANDARD.encode(global)
+                STANDARD.encode(global.as_ref())
             ))
             .into_bytes()
     }

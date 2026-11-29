@@ -370,6 +370,7 @@ async fn group_leave(state: &AppState, conn: &Conn, msg: &Value) -> Result<(), s
         )
         .await;
     }
+    let membership = state.call_membership_gate.lock().await;
     let mut tx = state.db.begin().await?;
     let left = sqlx::query("DELETE FROM convo_members WHERE convo_id = ? AND user_id = ?")
         .bind(convo.id)
@@ -402,6 +403,8 @@ async fn group_leave(state: &AppState, conn: &Conn, msg: &Value) -> Result<(), s
         }
     }
     tx.commit().await?;
+    crate::calls::revoke_member(state, convo.id, me);
+    drop(membership);
     state
         .hub
         .send_user(me, &json!({ "type": "convoRemoved", "convoId": convo.id }));
@@ -436,6 +439,7 @@ async fn group_remove(state: &AppState, conn: &Conn, msg: &Value) -> Result<(), 
     )
     .await;
     // The owner is checked again by the statement itself.
+    let membership = state.call_membership_gate.lock().await;
     let removed = sqlx::query(
         "DELETE FROM convo_members WHERE convo_id = ?1 AND user_id = ?2 \
          AND EXISTS (SELECT 1 FROM convos WHERE id = ?1 AND owner_id = ?3)",
@@ -448,6 +452,8 @@ async fn group_remove(state: &AppState, conn: &Conn, msg: &Value) -> Result<(), 
     if removed.rows_affected() != 1 {
         return Ok(());
     }
+    crate::calls::revoke_member(state, convo.id, user);
+    drop(membership);
     state.hub.send_user(
         user,
         &json!({ "type": "convoRemoved", "convoId": convo.id }),
