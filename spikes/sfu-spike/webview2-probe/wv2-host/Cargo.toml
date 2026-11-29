@@ -1,0 +1,16 @@
+# Throwaway WebView2 host for the calls probe. wry + tao are the WebView2 layer Tauri 2 uses
+# (same versions as the product's Cargo.lock: wry 0.57.0, tao 0.37.1). Not part of any workspace.
+[package]
+name = "wv2-host"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]
+wry = "=0.57.0"
+tao = "=0.37.1"
+webview2-com = "=0.39.1"
+windows = "=0.62.2"
+windows-core = "0.62"

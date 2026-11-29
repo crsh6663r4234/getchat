@@ -1,0 +1,13 @@
+# Probe for the comparison only: does webrtc-rs let many PeerConnections share ONE UDP port?
+[package]
+name = "webrtc-rs-probe"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]
+webrtc = "=0.21.1"
+tokio = { version = "1.53.3", features = ["macros", "rt-multi-thread"] }
+async-trait = "0.1.89"

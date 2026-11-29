@@ -1,0 +1,17 @@
+# Throwaway spike for Muhabbet Phase 2 (calls). Not part of the product workspace.
+[package]
+name = "sfu-spike"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+# Own workspace table so Cargo never attaches this crate to the product workspace at the repo root.
+[workspace]
+
+[dependencies]
+# Pure-Rust crypto backend: no cmake/NASM/OpenSSL needed on Windows, portable to the Linux server.
+str0m = { version = "=0.26.0", default-features = false, features = ["rust-crypto"] }
+serde_json = "1.0.154"
+
+[profile.release]
+debug = false
