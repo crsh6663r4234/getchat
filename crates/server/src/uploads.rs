@@ -16,6 +16,15 @@ pub(crate) const MAX_UPLOAD: u64 = 100 * 1024 * 1024;
 const CONTENT_SECURITY_POLICY: &str =
     "default-src 'none'; img-src 'self'; media-src 'self'; style-src 'unsafe-inline'";
 
+/// How many uploads one user may make per hour (R16).
+const UPLOADS_PER_HOUR: usize = 60;
+const UPLOAD_WINDOW: Duration = Duration::from_secs(60 * 60);
+
+/// The suffix of a file that is still being written. It never has the shape
+/// of an upload name (`<stem>.<ext>` with one dot), so a finished upload with
+/// the extension `part` is never taken for one.
+const PART_SUFFIX: &str = ".upload.part";
+
 /// What the answer calls a file whose name came out empty.
 const UNNAMED: &str = "dosya";
 
@@ -157,7 +166,22 @@ pub(crate) async fn upload(
     headers: HeaderMap,
     body: Body,
 ) -> Result<Json<serde_json::Value>, ApiError> {
-    accounts::require_user(&state, &headers).await?;
+    let user = accounts::require_user(&state, &headers).await?;
+    if !allow_rate(
+        &state,
+        &format!("upload:{}", user.id),
+        UPLOADS_PER_HOUR,
+        UPLOAD_WINDOW,
+    ) {
+        // Nothing is stored; the body is read and thrown away so the client
+        // sees the answer (as for a body over the limit).
+        let mut body = body;
+        drain(&mut body).await;
+        return Err(ApiError::new(
+            StatusCode::TOO_MANY_REQUESTS,
+            "Çok fazla yükleme. Biraz sonra tekrar dene.",
+        ));
+    }
     let declared = headers
         .get(header::CONTENT_LENGTH)
         .and_then(|value| value.to_str().ok())
@@ -180,7 +204,7 @@ pub(crate) async fn upload(
     let mut part = PartFile {
         path: state
             .attachment_dir
-            .join(format!("{}.part", random_hex(16))),
+            .join(format!("{}{PART_SUFFIX}", random_hex(16))),
         armed: true,
     };
     let mut file = tokio::fs::File::create(&part.path)
@@ -295,4 +319,101 @@ pub(crate) fn upload_exists(state: &AppState, url: &str) -> bool {
         && url
             .strip_prefix("/uploads/")
             .is_some_and(|name| state.attachment_dir.join(name).is_file())
+}
+
+/// How often the upload folder is swept, how old an unreferenced upload and
+/// a leftover part file must be before the sweep deletes them (R16).
+const SWEEP_EVERY: Duration = Duration::from_secs(60 * 60);
+const UNREFERENCED_AGE: Duration = Duration::from_secs(24 * 60 * 60);
+const PART_AGE: Duration = Duration::from_secs(60 * 60);
+
+/// Sweeps the upload folder now and then every hour, in a task of its own.
+pub(crate) fn spawn_upload_sweep(state: AppState) {
+    tokio::spawn(async move {
+        let mut every = tokio::time::interval(SWEEP_EVERY);
+        every.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        loop {
+            every.tick().await;
+            sweep_uploads(&state).await;
+        }
+    });
+}
+
+/// Deletes the uploads older than a day that no message attachment, user
+/// avatar or conversation icon references, and the part files older than an
+/// hour. Other files in the folder are left alone.
+pub(crate) async fn sweep_uploads(state: &AppState) {
+    let mut entries = match tokio::fs::read_dir(&state.attachment_dir).await {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return,
+        Err(error) => {
+            tracing::error!("upload sweep: {error}");
+            return;
+        }
+    };
+    let now = SystemTime::now();
+    loop {
+        let entry = match entries.next_entry().await {
+            Ok(Some(entry)) => entry,
+            Ok(None) => break,
+            Err(error) => {
+                tracing::error!("upload sweep: {error}");
+                break;
+            }
+        };
+        let Some(name) = entry.file_name().to_str().map(str::to_owned) else {
+            continue;
+        };
+        let Ok(metadata) = entry.metadata().await else {
+            continue;
+        };
+        if !metadata.is_file() {
+            continue;
+        }
+        let Some(age) = metadata
+            .modified()
+            .ok()
+            .and_then(|modified| now.duration_since(modified).ok())
+        else {
+            continue;
+        };
+        let url = format!("/uploads/{name}");
+        let delete = if is_part_name(&name) {
+            age > PART_AGE
+        } else if text::is_upload_url(&url) {
+            age > UNREFERENCED_AGE && !is_referenced(&state.db, &url).await
+        } else {
+            false
+        };
+        if delete {
+            if let Err(error) = tokio::fs::remove_file(entry.path()).await {
+                tracing::warn!("upload sweep: could not delete {name}: {error}");
+            }
+        }
+    }
+}
+
+/// `<32 hex>.upload.part`, the name of an upload still being written.
+fn is_part_name(name: &str) -> bool {
+    name.strip_suffix(PART_SUFFIX).is_some_and(|stem| {
+        stem.len() == 32
+            && stem
+                .bytes()
+                .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
+    })
+}
+
+/// Whether a message attachment, a user avatar or a conversation icon uses
+/// `url`. A failed query counts as referenced, so nothing is deleted then.
+async fn is_referenced(db: &SqlitePool, url: &str) -> bool {
+    let found = sqlx::query_scalar::<_, bool>(
+        "SELECT EXISTS (SELECT 1 FROM users WHERE avatar = ?1)              OR EXISTS (SELECT 1 FROM convos WHERE icon = ?1)              OR EXISTS (SELECT 1 FROM messages, json_each(messages.attachments) AS item                  WHERE json_valid(messages.attachments)                  AND json_extract(item.value, '$.url') = ?1)",
+    )
+    .bind(url)
+    .fetch_one(db)
+    .await;
+    found.unwrap_or_else(|error| {
+        tracing::error!(%error, "upload sweep: could not check the references");
+        true
+    })
 }

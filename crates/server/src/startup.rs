@@ -3,8 +3,10 @@
 use super::*;
 
 /// Serves the router on `listener`. Handlers get the TCP peer
-/// (`ConnectInfo<SocketAddr>`), which the per-client limits start from.
+/// (`ConnectInfo<SocketAddr>`), which the per-client limits start from. The
+/// upload sweep runs beside it in a task of its own.
 pub async fn serve(listener: tokio::net::TcpListener, state: AppState) -> std::io::Result<()> {
+    uploads::spawn_upload_sweep(state.clone());
     axum::serve(
         listener,
         router(state).into_make_service_with_connect_info::<SocketAddr>(),
@@ -55,6 +57,8 @@ pub async fn run_standalone(
             channel,
         );
     }
+    // Once for the process: the listener may stop and start for the update.
+    uploads::spawn_upload_sweep(state.clone());
     let served = serve_standalone(addr, state, &mut signals).await;
     drop(control);
     served

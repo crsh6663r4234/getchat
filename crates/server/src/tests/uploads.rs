@@ -310,3 +310,151 @@ async fn uploads_reject_traversal_and_unknown_names() {
     assert!(!upload_exists(server.state(), "/uploads/../x"));
     assert_eq!(get(&server, url).await.status(), StatusCode::OK);
 }
+
+#[tokio::test]
+async fn the_61st_upload_in_an_hour_is_429() {
+    let server = TestServer::start().await;
+    let token = token(&server).await;
+    for n in 0..60 {
+        let (status, answer) = upload(&server, Some(&token), "a.txt", vec![b'x']).await;
+        assert_eq!(status, StatusCode::OK, "upload {n}: {answer}");
+    }
+    let before = files_in(&server).len();
+    let (status, answer) = upload(&server, Some(&token), "a.txt", vec![b'x']).await;
+    assert_eq!(status, StatusCode::TOO_MANY_REQUESTS, "{answer}");
+    assert_eq!(
+        answer["error"],
+        "Çok fazla yükleme. Biraz sonra tekrar dene."
+    );
+    assert_eq!(
+        files_in(&server).len(),
+        before,
+        "the refused body is not stored"
+    );
+    // Authentication comes first: no session is still 401.
+    let (status, _) = upload(&server, None, "a.txt", vec![b'x']).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    // The limit is per user.
+    let (status, answer) = upload_with_new_user(&server).await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+}
+
+async fn upload_with_new_user(server: &TestServer) -> (StatusCode, Value) {
+    let token = token(server).await;
+    upload(server, Some(&token), "b.txt", vec![b'y']).await
+}
+
+/// Sets the modification time of `name` in the upload folder to `ago` back.
+fn age(server: &TestServer, name: &str, ago: Duration) {
+    let file = std::fs::OpenOptions::new()
+        .write(true)
+        .open(server.attachment_dir().join(name))
+        .unwrap();
+    file.set_modified(std::time::SystemTime::now() - ago)
+        .unwrap();
+}
+
+fn put_file(server: &TestServer, name: &str) {
+    std::fs::create_dir_all(server.attachment_dir()).unwrap();
+    std::fs::write(server.attachment_dir().join(name), b"x").unwrap();
+}
+
+#[tokio::test]
+async fn the_sweep_deletes_old_unreferenced_uploads_and_keeps_referenced_ones() {
+    let server = TestServer::start().await;
+    let (_, user) = server.register("Deniz").await;
+    let name = |n: u8| format!("{}.png", format!("{n:x}").repeat(32));
+    let (attached, avatar, icon, unreferenced, fresh) =
+        (name(1), name(2), name(3), name(4), name(5));
+    let old_part = format!("{}.upload.part", "6".repeat(32));
+    let fresh_part = format!("{}.upload.part", "7".repeat(32));
+    // A finished upload whose extension is `part` is an upload, not a part file.
+    let part_upload = format!("{}.part", "8".repeat(32));
+    let foreign = "notes.txt".to_owned();
+    for file in [
+        &attached,
+        &avatar,
+        &icon,
+        &unreferenced,
+        &fresh,
+        &old_part,
+        &fresh_part,
+        &foreign,
+        &part_upload,
+    ] {
+        put_file(&server, file);
+    }
+    let db = &server.state().db;
+    let convo: i64 = sqlx::query_scalar(
+        "INSERT INTO convos (kind, name, icon, owner_id, last_activity, created_at) \
+         VALUES ('group', 'Ekip', ?, ?, 0, 0) RETURNING id",
+    )
+    .bind(format!("/uploads/{icon}"))
+    .bind(user)
+    .fetch_one(db)
+    .await
+    .unwrap();
+    let attachments = json!([{ "url": format!("/uploads/{attached}"), "name": "a.png", "size": 1, "type": "image/png" }]);
+    sqlx::query(
+        "INSERT INTO messages (convo_id, user_id, attachments, created_at) VALUES (?, ?, ?, 0)",
+    )
+    .bind(convo)
+    .bind(user)
+    .bind(attachments.to_string())
+    .execute(db)
+    .await
+    .unwrap();
+    sqlx::query("UPDATE users SET avatar = ? WHERE id = ?")
+        .bind(format!("/uploads/{avatar}"))
+        .bind(user)
+        .execute(db)
+        .await
+        .unwrap();
+    let day = Duration::from_secs(25 * 60 * 60);
+    for file in [&attached, &avatar, &icon, &unreferenced, &foreign] {
+        age(&server, file, day);
+    }
+    age(&server, &old_part, Duration::from_secs(2 * 60 * 60));
+    age(&server, &part_upload, Duration::from_secs(2 * 60 * 60));
+
+    crate::uploads::sweep_uploads(server.state()).await;
+
+    let mut left = files_in(&server);
+    left.sort();
+    let mut expected = vec![
+        attached,
+        avatar,
+        icon,
+        fresh,
+        fresh_part,
+        foreign,
+        part_upload,
+    ];
+    expected.sort();
+    assert_eq!(left, expected);
+}
+
+#[tokio::test]
+async fn the_server_sweeps_uploads_when_it_starts() {
+    let unreferenced = format!("{}.bin", "a".repeat(32));
+    let mut dir = None;
+    let server = TestServer::start_with(|state| {
+        std::fs::create_dir_all(&state.attachment_dir).unwrap();
+        let path = state.attachment_dir.join(&unreferenced);
+        std::fs::write(&path, b"x").unwrap();
+        let file = std::fs::OpenOptions::new().write(true).open(&path).unwrap();
+        file.set_modified(std::time::SystemTime::now() - Duration::from_secs(25 * 60 * 60))
+            .unwrap();
+        dir = Some(state.attachment_dir.clone());
+    })
+    .await;
+    let path = dir.unwrap().join(&unreferenced);
+    for _ in 0..100 {
+        if !path.exists() {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    drop(server);
+    panic!("the start-up sweep did not delete the old unreferenced upload");
+}
