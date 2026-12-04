@@ -5,11 +5,24 @@ use std::{fs, path::PathBuf};
 use tauri::{
     menu::{Menu, MenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
-    webview::{PermissionKind, PermissionResponse},
     Emitter, Manager, State, WindowEvent,
 };
 use tauri_plugin_notification::NotificationExt;
 use tauri_plugin_updater::UpdaterExt;
+
+#[cfg(windows)]
+mod capture_permission;
+
+#[tauri::command]
+fn authorize_capture(webview: tauri::Webview, source: &str) -> Result<(), String> {
+    #[cfg(windows)]
+    return capture_permission::authorize(&webview, source);
+    #[cfg(not(windows))]
+    {
+        let _ = (webview, source);
+        Ok(())
+    }
+}
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -327,12 +340,6 @@ fn main() {
         }))
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
-        .on_permission_request(|_, permission| match permission {
-            PermissionKind::Microphone | PermissionKind::DisplayCapture => {
-                PermissionResponse::Allow
-            }
-            _ => PermissionResponse::Default,
-        })
         .on_window_event(|window, event| {
             if let WindowEvent::CloseRequested { api, .. } = event {
                 api.prevent_close();
@@ -340,6 +347,8 @@ fn main() {
             }
         })
         .setup(|app| {
+            #[cfg(windows)]
+            capture_permission::install(app)?;
             let open_item = MenuItem::with_id(app, "open", "Muhabbet'i aç", true, None::<&str>)?;
             let quit_item = MenuItem::with_id(app, "quit", "Çıkış", true, None::<&str>)?;
             let tray_menu = Menu::with_items(app, &[&open_item, &quit_item])?;
@@ -407,6 +416,7 @@ fn main() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            authorize_capture,
             api_base,
             credential_get,
             credential_set,

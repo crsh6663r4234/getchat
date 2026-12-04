@@ -19,6 +19,8 @@ tokio.workspace = true
 zeroize = "1.9.1"
 
 [target.'cfg(windows)'.dependencies]
+webview2-com = "0.39.1"
+windows = "0.62.2"
 windows-sys = { version = "0.60.2", features = ["Win32_Foundation", "Win32_Security_Credentials", "Win32_UI_WindowsAndMessaging"] }
 winreg = "0.56.0"
 

@@ -631,6 +631,15 @@ select { color: var(--text); }
   box-shadow: 0 12px 40px rgba(0, 0, 0, .4);
 }
 .incoming-call strong { overflow-wrap: anywhere; }
+.call-video-stage { position: fixed; right: 16px; bottom: 80px; z-index: 65; width: min(360px, 42vw); max-height: 55vh; overflow: auto; }
+.call-video-stage:empty { display: none; }
+#call-room:not([hidden]) { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 8px 16px; border-bottom: 1px solid var(--line); }
+.call-controls, .call-roster { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.call-roster { flex: 1; gap: 8px 16px; }
+.call-person { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 8px; align-items: center; font-size: 13px; }
+.call-person .av { grid-row: span 2; }
+.call-person small { color: var(--muted); }
+.call-video-stage video { display: block; width: 100%; max-height: 50vh; object-fit: contain; background: #121416; }
 
 /* Güncelleme: zorunlu ekran açılış ekranının (100) üstünde, pencerelerin (110) altında. */
 .update-gate { position: fixed; inset: 0; z-index: 105; background: var(--bg-0); display: grid; place-content: center; justify-items: center; gap: 14px; padding: 24px; text-align: center; }

@@ -5,7 +5,15 @@ use super::*;
 /// Serves the router on `listener`. Handlers get the TCP peer
 /// (`ConnectInfo<SocketAddr>`), which the per-client limits start from. The
 /// upload sweep runs beside it in a task of its own.
-pub async fn serve(listener: tokio::net::TcpListener, state: AppState) -> std::io::Result<()> {
+pub async fn serve(listener: tokio::net::TcpListener, mut state: AppState) -> std::io::Result<()> {
+    let local = listener.local_addr()?.ip();
+    if local.is_loopback() && state.call_media.is_none() {
+        let bind = SocketAddr::new(local, 0);
+        match call_media::MediaWorker::start(bind, bind) {
+            Ok(worker) => state.call_media = Some(worker),
+            Err(error) => tracing::warn!(%error, "embedded call transport unavailable"),
+        }
+    }
     uploads::spawn_upload_sweep(state.clone());
     axum::serve(
         listener,
@@ -46,13 +54,24 @@ pub async fn run_standalone(
     state.invite_code = invite_code_from_env();
     if let Some(advertised_ip) = env::var_os("GHOSTCHAT_MEDIA_ADVERTISE_IP") {
         let ip: IpAddr = advertised_ip.to_string_lossy().parse()?;
+        // The HTTP reverse proxy often connects over loopback. Media peers
+        // instead reach the interface routed to the advertised address.
+        let media_bind_ip = match env::var("GHOSTCHAT_MEDIA_BIND_IP") {
+            Ok(value) => value.parse()?,
+            Err(env::VarError::NotPresent) if ip.is_loopback() => ip,
+            Err(env::VarError::NotPresent) if ip.is_ipv4() => {
+                std::net::Ipv4Addr::UNSPECIFIED.into()
+            }
+            Err(env::VarError::NotPresent) => std::net::Ipv6Addr::UNSPECIFIED.into(),
+            Err(error) => return Err(error.into()),
+        };
         let port = match env::var("GHOSTCHAT_MEDIA_UDP_PORT") {
             Ok(value) => value.parse()?,
             Err(env::VarError::NotPresent) => 38242,
             Err(error) => return Err(error.into()),
         };
         state.call_media = Some(call_media::MediaWorker::start(
-            SocketAddr::new(addr.ip(), port),
+            SocketAddr::new(media_bind_ip, port),
             SocketAddr::new(ip, port),
         )?);
     }

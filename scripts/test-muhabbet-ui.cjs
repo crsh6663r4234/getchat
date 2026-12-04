@@ -28,6 +28,18 @@ function importCopy(file) {
 
 const tests = [];
 const test = (name, fn) => tests.push({ name, fn });
+test('call telemetry reads the active pair and ignores remote sound for speaking', async () => {
+  const { readCallLevels } = await importCopy('call.js');
+  const stats = new Map([
+    ['transport', { type: 'transport', selectedCandidatePairId: 'pair' }],
+    ['pair', { remoteCandidateId: 'remote' }],
+    ['remote', { protocol: 'tcp' }],
+    ['listener', { type: 'inbound-rtp', kind: 'audio', audioLevel: 1 }],
+  ]);
+  assert.deepEqual(readCallLevels(stats), { level: 0, protocol: 'tcp' });
+  stats.set('mic', { type: 'media-source', kind: 'audio', audioLevel: 0.5 });
+  assert.equal(readCallLevels(stats).level, 0.5);
+});
 
 // ---------- Page rules ----------
 test('muting disables capture and deafening silences each player independently', async () => {
@@ -465,6 +477,17 @@ test('mergeUsers adds and replaces by id', async () => {
 });
 
 // ---------- updates.js ----------
+test('call slots keep camera and screen with their publisher across seat reuse', async () => {
+  const { remoteSource } = await importCopy('call.js');
+  const me = { userId: 11, seat: 1 };
+  const publisher = { userId: 22, seat: 2, camera: true, screen: true };
+  assert.deepEqual(remoteSource([me, publisher], 11, '7'), { userId: 22, source: 'camera' });
+  assert.deepEqual(remoteSource([me, publisher], 11, '8'), { userId: 22, source: 'screen' });
+  assert.equal(remoteSource([me, { ...publisher, screen: false }], 11, '8'), null);
+  assert.equal(remoteSource([me], 11, '8'), null);
+  assert.deepEqual(remoteSource([me, { ...publisher, userId: 42 }], 11, '8'), { userId: 42, source: 'screen' });
+});
+
 test('updateChannel is beta only when ghostchat.update.beta is "true"', async () => {
   const { updateChannel } = await importCopy('updates.js');
   const storage = fakeStorage();

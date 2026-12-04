@@ -1,6 +1,43 @@
 use super::*;
 
 #[tokio::test]
+async fn starting_a_second_dm_preserves_the_first_call() {
+    let server = TestServer::start().await;
+    let (token, caller) = server.register("Deniz").await;
+    let (_, first) = server.register("Can").await;
+    let (_, second) = server.register("Ece").await;
+    let mut client = server.ws(&token).await;
+    client.next_event("init").await;
+    let mut convos = Vec::new();
+    for partner in [first, second] {
+        server.insert_friendship(caller, partner, "accepted").await;
+        client
+            .send(json!({"type":"openDm", "userId":partner}))
+            .await;
+        convos.push(client.next_event("convoUpdated").await["convo"]["id"].clone());
+    }
+    client
+        .send(json!({"type":"callStart", "convoId":convos[0]}))
+        .await;
+    let first_call = client.next_event("callUpdated").await["call"]["id"].clone();
+    client
+        .send(json!({"type":"callStart", "convoId":convos[1]}))
+        .await;
+    assert!(client.next_event("error").await["message"]
+        .as_str()
+        .unwrap()
+        .contains("görüşmedesin"));
+    client
+        .send(json!({"type":"callLeave", "convoId":convos[0], "callId":first_call}))
+        .await;
+    assert!(client.next_event("callUpdated").await["call"].is_null());
+    client
+        .send(json!({"type":"callStart", "convoId":convos[1]}))
+        .await;
+    assert_eq!(client.next_event("callUpdated").await["convoId"], convos[1]);
+}
+
+#[tokio::test]
 async fn dm_call_rings_joins_and_writes_one_history_entry() {
     let server = TestServer::start().await;
     let (alice_token, alice_id) = server.register("Ayse").await;

@@ -1,7 +1,7 @@
 // Muhabbet — ana uygulama
 import { $, $$, h, fill, store, icon, toast, modal, confirmBox, popover, closePopover, menu,
   fmtTime, fmtDay, fmtStamp, fmtSize, fmtDuration, sameDay, initials, STATUS_LABEL } from './ui.js';
-import { sounds, setSoundsEnabled } from './sounds.js';
+import { sounds, setSoundsEnabled, startRing, stopRing } from './sounds.js';
 import { createCallMedia } from './call.js';
 import { openEmojiPicker, QUICK } from './emoji.js';
 import { renderMarkdown, isJumbo } from './markdown.js';
@@ -35,7 +35,18 @@ const user = (id) => S.users.get(id) || { id, name: 'Bilinmeyen', color: '#555',
 const findUserByName = (n) => { const k = nameKey(n); return [...S.users.values()].find((u) => nameKey(u.name) === k); };
 const isFriend = (id) => S.friends.get(id)?.relation === 'friend';
 const send = (msg) => { if (S.ws?.readyState === 1) S.ws.send(JSON.stringify(msg)); };
-const callMedia = createCallMedia(send, toast);
+const capturePrompts = {
+  microphone: ['Mikrofonu aç', 'Sesin görüşmedekilere iletilecek. Vazgeçersen dinleyici olarak katılırsın.'],
+  camera: ['Kamerayı aç', 'Kamera görüntün görüşmedekilere iletilecek.'],
+  screen: ['Ekran paylaş', 'Seçeceğin ekran veya pencere görüşmedekilere gösterilecek.'],
+};
+async function authorizeCapture(source) {
+  const [title, description] = capturePrompts[source];
+  if (!await confirmBox(title, description, title, 'primary')) return false;
+  if (isTauri) await invoke('authorize_capture', { source });
+  return true;
+}
+const callMedia = createCallMedia(send, toast, id => user(id).name, authorizeCapture);
 function openExternal(url) {
   if (isTauri && window.__TAURI__.opener) window.__TAURI__.opener.openUrl(url).catch(() => window.open(url, '_blank'));
   else window.open(url, '_blank', 'noopener');
@@ -117,6 +128,7 @@ function connect() {
   ws.onclose = (e) => {
     if (S.ws !== ws) return;
     callMedia.close();
+    for (const convoId of callRings.keys()) dismissCallRing(convoId);
     S.ws = null;
     // 4001: sunucu belirteci tanımadı. startSession /api/me'ye sorar; oturumu
     // yalnızca 401'de kapatır, kayıtlı anahtar varsa onunla yeniden girer.
@@ -128,6 +140,8 @@ function connect() {
 }
 const backoff = () => Math.min(15000, 800 * 2 ** S.retry++);
 function closeSocket() {
+  callMedia.close();
+  for (const convoId of callRings.keys()) dismissCallRing(convoId);
   const ws = S.ws; S.ws = null;
   try { ws?.close(); } catch {}
 }
@@ -202,14 +216,18 @@ function onEvent(ev) {
     }
     case 'callUpdated': {
       const convo = S.convos.get(ev.convoId);
+      const previous = convo?.call;
       if (convo) convo.call = ev.call;
       void callMedia.update(ev.convoId, ev.call, S.me.id, convo?.kind === 'group' ? 10 : 2);
       if (!ev.call) dismissCallRing(ev.convoId);
-      if (S.convoId === ev.convoId) renderTopbar();
+      if (S.convoId === ev.convoId && !refreshSpeaking(previous, ev.call)) renderTopbar();
       return;
     }
     case 'callRing': return showCallRing(ev);
     case 'callAnswer': return callMedia.answer(ev);
+    case 'callSubscriptionOffer':
+    case 'callSubscriptionFailed':
+    case 'callSubscriptionReady': return callMedia.subscription(ev);
     case 'callRingDismissed': return dismissCallRing(ev.convoId, ev.callId);
     case 'error': toast(ev.message); return;
   }
@@ -408,9 +426,37 @@ function saveDraft() {
 }
 const current = () => S.convos.get(S.convoId);
 
+const callStatus = p => p.muted ? 'Mikrofon kapalı' : p.speaking ? 'Konuşuyor' : 'Dinliyor';
+
+// Keep focus, pointer targets and avatars intact during voice activity.
+function refreshSpeaking(before, after) {
+  if (!before || before.id !== after?.id || before.participants.length !== after.participants.length) return false;
+  const people = $$('#call-room .call-person');
+  if (people.length !== after.participants.length) return false;
+  for (const [i, p] of after.participants.entries()) {
+    const old = before.participants[i];
+    if (['userId', 'seat', 'muted', 'deafened', 'camera', 'screen'].some(key => old[key] !== p[key])) return false;
+    if (p.speaking === old.speaking) continue;
+    $('.av', people[i]).classList.toggle('speaking', p.speaking);
+    $('small', people[i]).textContent = people[i].title = callStatus(p);
+  }
+  return true;
+}
+
 function renderTopbar() {
   const c = current(); if (!c || S.view !== 'convo') return;
   const o = dmOther(c);
+  const room = $('#call-room');
+  const joined = c.call?.participants.find(p => p.userId === S.me.id);
+  room.hidden = !joined;
+  if (joined) {
+    fill(room, h('div', { class: 'call-roster' }, c.call.participants.map(p => {
+      const u = user(p.userId);
+      const status = callStatus(p);
+      return h('div', { class: 'call-person', title: status },
+        av(u, 26, { status: false, speaking: p.speaking }), h('span', {}, u.name, p.userId === S.me.id ? ' (sen)' : ''), h('small', {}, status));
+    })), callControls(c, joined));
+  } else fill(room);
   fill($('#convo-top'),
     h('div', { class: 'top-title' },
       c.kind === 'dm' ? av(o, 24, { ring: 'var(--bg-2)' }) : convoAvatar(c, 24),
@@ -435,12 +481,16 @@ function dismissCallRing(convoId, callId) {
   if (!ring || (callId !== undefined && ring.id !== callId)) return;
   ring.card.remove();
   callRings.delete(convoId);
+  if (!callRings.size) stopRing();
 }
 
 function showCallRing({ convoId, callId, callerId }) {
   dismissCallRing(convoId);
   const respond = (type) => {
-    if (type === 'callAccept') callMedia.request(convoId);
+    if (type === 'callAccept') {
+      openConvo(convoId);
+      callMedia.request(convoId);
+    }
     send({ type, convoId, callId });
   };
   const card = h('section', { class: 'incoming-call', role: 'region', 'aria-label': 'Gelen arama' },
@@ -448,6 +498,7 @@ function showCallRing({ convoId, callId, callerId }) {
     h('button', { type: 'button', class: 'btn primary small', onclick: () => respond('callAccept') }, 'Kabul et'),
     h('button', { type: 'button', class: 'btn small', onclick: () => respond('callReject') }, 'Reddet'));
   callRings.set(convoId, { id: callId, card });
+  if (callRings.size === 1 && S.me.status !== 'dnd') startRing();
   document.body.append(card);
 }
 
@@ -460,12 +511,17 @@ function callAction(convo) {
       if (type !== 'callLeave') callMedia.request(convo.id);
       send({ type, convoId: convo.id, callId: convo.call?.id });
     } }, icon('phone', 18), label);
-  if (!joined) return action;
-  return h('div', { class: 'top-actions' },
+  return action;
+}
+
+function callControls(convo, joined) {
+  return h('div', { class: 'call-controls' },
+    h('button', { type: 'button', class: 'btn small', 'aria-pressed': String(joined.camera), onclick: () => callMedia.toggleVideo(convo.id, 'camera') }, icon('video', 16), joined.camera ? 'Kamerayı kapat' : 'Kamerayı aç'),
+    h('button', { type: 'button', class: 'btn small', 'aria-pressed': String(joined.screen), onclick: () => callMedia.toggleVideo(convo.id, 'screen') }, icon('screen', 16), joined.screen ? 'Paylaşımı bitir' : 'Ekranı paylaş'),
     h('button', { type: 'button', class: 'btn small', 'aria-pressed': String(joined.muted),
       onclick: () => callMedia.setAudio(convo.id, 'muted', !joined.muted) }, joined.muted ? 'Mikrofonu aç' : 'Mikrofonu kapat'),
     h('button', { type: 'button', class: 'btn small', 'aria-pressed': String(joined.deafened),
-      onclick: () => callMedia.setAudio(convo.id, 'deafened', !joined.deafened) }, joined.deafened ? 'Sesi aç' : 'Sesi kapat'), action);
+      onclick: () => callMedia.setAudio(convo.id, 'deafened', !joined.deafened) }, joined.deafened ? 'Sesi aç' : 'Sesi kapat'));
 }
 
 function profileCard(u, { mini } = {}) {

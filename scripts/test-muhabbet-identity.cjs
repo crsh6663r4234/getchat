@@ -63,7 +63,7 @@ test('the stable release notes say the old database is moved aside', () => {
   assert.ok(!/aynı dosyayı kullanmaya devam/.test(text), 'no claim that GHOSTCHAT_DATABASE keeps the old file');
 });
 
-test('desktop_commands_are_the_phase1_set', () => {
+test('desktop commands include scoped call capture consent', () => {
   const text = read('crates/desktop/src/main.rs');
   const match = text.match(/generate_handler!\[([\s\S]*?)\]/);
   assert.ok(match, 'generate_handler! list found');
@@ -72,7 +72,7 @@ test('desktop_commands_are_the_phase1_set', () => {
     'api_base', 'credential_get', 'credential_set', 'credential_delete',
     'credential_get_recovery', 'credential_set_recovery', 'credential_delete_recovery',
     'get_start_at_login', 'set_start_at_login', 'check_for_update', 'install_update',
-    'show_desktop_notification',
+    'show_desktop_notification', 'authorize_capture',
   ].sort();
   assert.deepEqual(commands, expected);
   assert.equal(config.plugins['deep-link'], undefined);

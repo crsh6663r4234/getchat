@@ -10,6 +10,7 @@ pub(crate) struct Room {
     capacity: usize,
     connections: HashMap<i64, u64>,
     media: HashMap<i64, MediaState>,
+    seats: HashMap<i64, usize>,
     invited: HashSet<i64>,
     id: String,
     caller: i64,
@@ -22,6 +23,8 @@ struct MediaState {
     muted: bool,
     deafened: bool,
     speaking: bool,
+    camera: bool,
+    screen: bool,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -36,6 +39,7 @@ impl Room {
             capacity,
             connections: HashMap::new(),
             media: HashMap::new(),
+            seats: HashMap::new(),
             invited: HashSet::new(),
             id: uuid::Uuid::new_v4().to_string(),
             caller: 0,
@@ -51,6 +55,10 @@ impl Room {
             Entry::Occupied(_) => Err(JoinError::OtherConnection),
             Entry::Vacant(_) if full => Err(JoinError::Full),
             Entry::Vacant(entry) => {
+                let seat = (0..self.capacity)
+                    .find(|available| !self.seats.values().any(|used| used == available))
+                    .ok_or(JoinError::Full)?;
+                self.seats.insert(user_id, seat);
                 entry.insert(connection);
                 Ok(())
             }
@@ -63,6 +71,7 @@ impl Room {
         }
         self.connections.remove(&user_id);
         self.media.remove(&user_id);
+        self.seats.remove(&user_id);
         true
     }
 
@@ -72,6 +81,14 @@ impl Room {
         }
         let media = self.media.entry(user).or_default();
         let previous = *media;
+        media.camera = msg
+            .get("camera")
+            .and_then(Value::as_bool)
+            .unwrap_or(media.camera);
+        media.screen = msg
+            .get("screen")
+            .and_then(Value::as_bool)
+            .unwrap_or(media.screen);
         media.muted = msg
             .get("muted")
             .and_then(Value::as_bool)
@@ -96,7 +113,7 @@ fn snapshot(room: &Room) -> Value {
         .into_iter()
         .map(|id| {
             let media = room.media.get(&id).copied().unwrap_or_default();
-            json!({"userId": id, "muted": media.muted, "deafened": media.deafened, "speaking": media.speaking})
+            json!({"userId": id, "seat": room.seats[&id], "camera": media.camera, "screen": media.screen, "muted": media.muted, "deafened": media.deafened, "speaking": media.speaking})
         })
         .collect();
     if participants.is_empty() {
@@ -187,23 +204,25 @@ async fn handle_offer(state: &AppState, conn: &Conn, msg: &Value) {
     ) else {
         return;
     };
-    if sdp.len() > 32_768 || !allow_action(state, conn.user_id) {
+    if sdp.len() > 128 * 1024 || !allow_action(state, conn.user_id) {
         return;
     }
     let _membership = state.call_membership_gate.lock().await;
-    let admitted = state.calls.lock().is_ok_and(|rooms| {
-        rooms.get(&convo_id).is_some_and(|room| {
-            room.id == call_id && room.connections.get(&conn.user_id) == Some(&conn.id)
-        })
+    let seat = state.calls.lock().ok().and_then(|rooms| {
+        let room = rooms.get(&convo_id)?;
+        if room.id != call_id || room.connections.get(&conn.user_id) != Some(&conn.id) {
+            return None;
+        }
+        room.seats.get(&conn.user_id).copied()
     });
-    if !admitted {
+    let Some(seat) = seat else {
         return;
-    }
+    };
     let Some(media) = &state.call_media else {
         convos::error(state, conn, "Bu sunucuda çağrı medyası yapılandırılmamış.");
         return;
     };
-    match tokio::time::timeout(std::time::Duration::from_secs(2), media.offer(conn.id, call_id.to_owned(), sdp.to_owned())).await {
+    match tokio::time::timeout(std::time::Duration::from_secs(2), media.offer(conn.id, seat, call_id.to_owned(), sdp.to_owned())).await {
         Ok(Ok(answer)) => state.hub.send_conn(conn.user_id, conn.id, &json!({
             "type": "callAnswer", "convoId": convo_id, "callId": call_id, "revision": revision, "sdp": answer
         })),
@@ -212,6 +231,10 @@ async fn handle_offer(state: &AppState, conn: &Conn, msg: &Value) {
 }
 
 pub(crate) async fn handle(state: &AppState, conn: &Conn, kind: &str, msg: &Value) -> bool {
+    if matches!(kind, "callSubscribe" | "callSubscriptionAnswer") {
+        sync_subscription(state, conn, kind, msg).await;
+        return true;
+    }
     if kind == "callOffer" {
         handle_offer(state, conn, msg).await;
         return true;
@@ -255,6 +278,18 @@ pub(crate) async fn handle(state: &AppState, conn: &Conn, kind: &str, msg: &Valu
     let Ok(mut rooms) = state.calls.lock() else {
         return true;
     };
+    if matches!(kind, "callStart" | "callJoin" | "callAccept")
+        && rooms
+            .iter()
+            .any(|(&other, room)| other != id && room.connections.contains_key(&conn.user_id))
+    {
+        convos::error(
+            state,
+            conn,
+            "Başka bir görüşmedesin. Önce o görüşmeden ayrıl.",
+        );
+        return true;
+    }
     let starting = kind == "callStart" && !rooms.contains_key(&id);
     if starting {
         let mut room = Room::new(if convo.kind == "dm" { 2 } else { 10 });
@@ -330,6 +365,90 @@ pub(crate) async fn handle(state: &AppState, conn: &Conn, kind: &str, msg: &Valu
     true
 }
 
+async fn sync_subscription(state: &AppState, conn: &Conn, kind: &str, msg: &Value) {
+    use str0m::media::{MediaKind, Mid};
+    let (Some(convo), Some(call), Some(revision), Some(worker)) = (
+        msg["convoId"].as_i64(),
+        msg["callId"].as_str(),
+        msg["revision"].as_u64(),
+        state.call_media.as_ref(),
+    ) else {
+        return;
+    };
+    if !crate::admission::allow_rate(
+        state,
+        &format!("call-sub:{}", conn.id),
+        50,
+        std::time::Duration::from_secs(1),
+    ) {
+        return;
+    }
+    let tracks = {
+        let Ok(rooms) = state.calls.lock() else {
+            return;
+        };
+        let Some(room) = rooms.get(&convo) else {
+            return;
+        };
+        if room.id != call || room.connections.get(&conn.user_id) != Some(&conn.id) {
+            return;
+        }
+        let mut tracks = Vec::new();
+        for (&user, &seat) in &room.seats {
+            if user == conn.user_id {
+                continue;
+            }
+            let media = room.media.get(&user).copied().unwrap_or_default();
+            for (source, publisher_mid, kind, enabled) in [
+                ("microphone", "0", MediaKind::Audio, true),
+                ("camera", "1", MediaKind::Video, media.camera),
+                ("screen", "2", MediaKind::Video, media.screen),
+            ] {
+                if enabled {
+                    if let Some(mid) = crate::call_media::output_mid(
+                        seat,
+                        room.seats[&conn.user_id],
+                        Mid::from(publisher_mid),
+                        kind,
+                    ) {
+                        tracks.push((mid, user, source));
+                    }
+                }
+            }
+        }
+        tracks
+    };
+    let mut event = json!({"convoId":convo,"callId":call,"revision":revision});
+    if kind == "callSubscribe" {
+        let mids = tracks.iter().map(|entry| entry.0).collect();
+        match worker
+            .subscribe(conn.id, call.to_owned(), mids, revision)
+            .await
+        {
+            Ok(offer) => {
+                event["type"] = "callSubscriptionOffer".into();
+                event["sdp"] = json!(offer);
+                event["tracks"] = Value::Array(tracks.into_iter().map(|(mid,user,source)| json!({"mid":mid.to_string(), "userId":user, "source":source})).collect());
+            }
+            Err(_) => event["type"] = "callSubscriptionFailed".into(),
+        }
+    } else {
+        let Some(sdp) = msg["sdp"].as_str().filter(|v| v.len() <= 128 * 1024) else {
+            return;
+        };
+        event["type"] = if worker
+            .answer(conn.id, call.to_owned(), revision, sdp.to_owned())
+            .await
+        {
+            "callSubscriptionReady"
+        } else {
+            "callSubscriptionFailed"
+        }
+        .into();
+    }
+    state.hub.send_conn(conn.user_id, conn.id, &event);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -356,7 +475,7 @@ mod tests {
         assert_eq!(
             snapshot(&room)["participants"],
             json!([
-                {"userId": 7, "muted": false, "deafened": false, "speaking": false}
+                {"userId": 7, "seat": 0, "camera": false, "screen": false, "muted": false, "deafened": false, "speaking": false}
             ])
         );
         assert!(room.leave(7, 42));
@@ -374,6 +493,8 @@ mod tests {
         assert!(!room.leave(1, 12));
         assert!(room.leave(1, 11));
         assert_eq!(room.join(3, 31), Ok(()));
+        assert_eq!(room.seats[&2], 1);
+        assert_eq!(room.seats[&3], 0);
     }
 
     #[test]
