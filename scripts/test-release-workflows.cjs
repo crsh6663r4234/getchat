@@ -46,7 +46,10 @@ test('both workflows parse and trigger on their own branch only', () => {
 test('the stable job keeps its main-only guard and stable tag', () => {
   assert.match(stableText, /if \(\$env:GITHUB_REF_NAME -ne "main"\)/);
   assert.match(stableText, /\$releaseTag = "v\$\(\$config\.version\)"\n/);
-  assert.match(stableText, /gh release create "\$releaseTag" .*--latest\n/);
+  const draft = stableText.search(/gh release create "\$releaseTag" .*--target "\$env:GITHUB_SHA".*--draft\n/);
+  const upload = stableText.indexOf('gh release upload "$releaseTag"');
+  const publish = stableText.indexOf('gh release edit "$releaseTag" --draft=false --latest');
+  assert.ok(draft >= 0 && upload > draft && publish > upload, 'all signed assets must exist before promoting the pinned build');
   assert.ok(!/prerelease/i.test(stableText), 'stable releases are never prereleases');
 });
 

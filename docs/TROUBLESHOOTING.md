@@ -33,7 +33,7 @@ That is expected: Muhabbet has no end-to-end encryption (GhostChat's experimenta
 
 ## The app says the server has not moved to Muhabbet yet
 
-The server is still a GhostChat 5.x build (`GET /api/info` answers 404). The app retries every 30 seconds and connects by itself once the server has updated. `GET /health` reports the server version. Update the server, or let a 4.0.54 or newer Windows server update itself (see [UPDATES.md](UPDATES.md#the-standalone-server-updates-itself)). Calls are not part of 6.0.0 phase 1 ([VOICE.md](VOICE.md)).
+The server is still a GhostChat 5.x build (`GET /api/info` answers 404). The app retries every 30 seconds and connects by itself once the server has updated. `GET /health` reports the server version. Update the server, or let a 4.0.54 or newer Windows server update itself (see [UPDATES.md](UPDATES.md#the-standalone-server-updates-itself)). If invitations work but media fails, check the advertised IP and firewall rules in [DEPLOYMENT.md](DEPLOYMENT.md).
 
 ## Automatic update closes the app and nothing is installed
 

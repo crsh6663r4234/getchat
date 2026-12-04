@@ -13,7 +13,7 @@ The desktop app is built with Tauri 2 and talks to a Rust server (Axum and SQLit
 - **Files.** Images, video and other files up to 100 MB each, stored on the server under unguessable links.
 - **Presence.** Online, idle, do not disturb and invisible, plus a custom status.
 - **Your own server.** Run `ghostchat-server-windows-x64.exe` on a PC or a VPS; it updates itself from signed releases.
-- **Calls** (voice, camera, screen) return in phase 2 of the 6.0.0 work; see [docs/VOICE.md](docs/VOICE.md).
+- **Calls.** Start an audio call with a friend or group. Share camera and screen independently. [Call guide](docs/VOICE.md)
 
 Everyone starts with empty accounts after the move from GhostChat. Old GhostChat data is not migrated; it stays on disk untouched.
 
@@ -44,7 +44,7 @@ With no server address saved, the app connects to the Muhabbet server at https:/
 | `GHOSTCHAT_REDIS_URL`, `GHOSTCHAT_REDIS_CLUSTER_URLS`, `GHOSTCHAT_REQUIRE_REDIS` | Optional shared request limit. |
 | `RUST_LOG` | Log level. |
 
-`GHOSTCHAT_STUN_URLS`, `GHOSTCHAT_TURN_URLS` and `GHOSTCHAT_TURN_SHARED_SECRET` are documented for calls and are not read until phase 2. [`server.env.example`](server.env.example) lists the variables with placeholder values. Never commit real secrets.
+For standalone call media, set `GHOSTCHAT_MEDIA_ADVERTISE_IP` to a reachable numeric IP. Allow UDP and TCP on port 38242 by default. [Deployment](docs/DEPLOYMENT.md)
 
 The server backs up its database before a schema migration and before each self-update. Run one server process per database. Full deployment notes: [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md). The client/server contract is [docs/PROTOCOL.md](docs/PROTOCOL.md).
 
@@ -86,5 +86,5 @@ Muhabbet, GhostChat'in 6.0.0 sürümüyle gelen yeni adı: Windows için bir soh
 - **Hesap:** Şifre, e-posta ya da telefon yok; yalnızca bir ad. Kurtarma anahtarı hesabı başka bilgisayarda açar (**Ayarlar → Hesabım → Başka bilgisayarda aç**).
 - **Kendi sunucunuz:** `ghostchat-server-windows-x64.exe` dosyasını çalıştırın ve HTTPS ile açın; ters vekil sunucu `X-Forwarded-For` göndermeli. Sunucu imzalı sürümlerden kendini günceller; kapatmak için `GHOSTCHAT_AUTO_UPDATE=false`. `GHOSTCHAT_DATABASE` eski bir GhostChat veritabanını gösteriyorsa ona dokunulmaz, aynı klasördeki `muhabbet.sqlite` kullanılır.
 - **Şifreleme:** Uçtan uca şifreleme yok; sohbetler sunucuda düz metin olarak durur.
-- **Aramalar:** Sesli, görüntülü arama ve ekran paylaşımı sonraki aşamada geri gelecek.
+- **Aramalar:** Arkadaşlarınızı veya grubunuzu arayabilir, kameranızı açabilir ve ekranınızı paylaşabilirsiniz. [Çağrı kılavuzu](docs/VOICE.md)
 - **Güvenlik açığı:** Lütfen herkese açık bir konu açmayın; [SECURITY.md](SECURITY.md) dosyasındaki yolu kullanın.

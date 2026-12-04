@@ -25,7 +25,7 @@ Uploaded files are stored under a random 32-character name plus a safe extension
 - Everything is in the server's SQLite database (`muhabbet.sqlite`) and its upload folder (`muhabbet-uploads`), unencrypted. Restrict access to both and to the backups the server writes before migrations and self-updates (`*.bak`); a backup keeps data that was later deleted until the file is deleted.
 - The desktop's built-in server listens on loopback only. A standalone server has no TLS listener: put it behind an HTTPS reverse proxy or tunnel, keep its port closed to the internet, and never send Muhabbet traffic over plain HTTP across a network.
 - The app has no telemetry. Windows desktop notifications can show message titles on the lock screen.
-- Calls are not part of 6.0.0 phase 1; when they return, their privacy notes will be added here.
+- Each participant connects separately to the server over DTLS-SRTP, including on TCP fallback. SDP and ICE addresses stay between that client and the server. The server can see participant IP addresses and access audio, camera and screen content. Calls have no end-to-end encryption. RTP header extensions are negotiated per connection.
 
 ## Updates and releases
 

@@ -1,19 +1,25 @@
-# Faz 2 çağrı doğrulaması — ara kayıt
+# Muhabbet 6.0.0 — Faz 2 çağrı raporu
 
-Çalışma dalı `muhabbet/calls`. Bu kayıt yayın kabulü değildir.
+5 Aralık 2026. Windows üzerinde yerel ürün sunucusu, ürünün çağrı modülü ve geçici hesaplar kullanıldı. Chrome ve Tauri/WebView2 testleri yapay mikrofon, kamera ve hareketli ekran kaynağıyla çalıştı. WebView2 uygulama kökeninde izin verilmeden mikrofon açma denemesi reddedildi.
 
-| Kontrol | Gözlem |
-| --- | --- |
-| Sunucu testleri | İmza kitaplığı değişiminden sonra seri koşuda 162 geçti, 1 atlandı. Paralel koşuda `a_huge_user_list_is_capped` iki saniye sınırını aştı. |
-| Masaüstü Rust | 5 test geçti. |
-| İki WebSocket oturumu | DM zili, ret, geçersiz çağrı kimliği, çalışan çağrıya katılma, ayrılma ve yinelenmeyen geçmiş kaydı doğrulandı. |
-| Medya birim testleri | Hatalı SDP, yayıncıya recvonly yanıtı ve yalnızca sunucu adayı, loopback UDP okuyucusunun kapanması: 3 geçti. |
-| Bağımlılıklar | Yeni kilit dosyası 675 bağımlılık içeriyor. 1589 kayıtlı bildirimle `cargo audit --no-fetch` başarılı. Sekiz uyarı kaldı. |
-| Masaüstü JS | UI testleri 37/37. Yayın testleri 8/8; PyYAML ile çalışan alt kontroller atlandı. |
+| İstemci ve taşıma | Alınan ses örnekleri (iki alıcı) | İzleyicide çözülen video kareleri | Kayıp paket |
+| --- | --- | --- | --- |
+| Chrome UDP | 38.880 / 38.400 | iki akışta 6 ve 4 | 0 |
+| Chrome TCP | 80.160 / 81.600 | ekranda 4 | 0 |
+| WebView2 UDP | 31.680 / 30.720 | iki akışta 4 ve 7 | 0 |
+| WebView2 TCP | 84.000 / 84.960 | ekranda 4 | 0 |
 
-## Yayın öncesi açık işler
+Her koşuda paylaşımı durdurunca alıcının ekran videosu kalktı. Ayrılınca bağlantılar, oynatıcılar ve yakalama parçaları kapandı. Üç kişilik Chrome grubunda herkes diğer iki sesi aldı. İkinci kişi ayrıldıktan sonra üçüncü kişinin kamera/ekran sayaçları 5/15 kareden 15/28 kareye çıktı.
 
-- Oda ve kaynak bazında RTP aktarımı, yeniden teklif, PLI/FIR, yeniden iletim sıralaması ve medya erişiminin iptali.
-- İstemcide mikrofon, kamera ve ekran yakalama; WebView2 köken ve kullanıcı onayı; UDP engellendiğinde ses ve ekran yedeği.
-- Ürün sürümünde Chrome ve WebView2 ile ses ve çözülen kare sayısı ölçümü. Keşif dalındaki ölçümler bu ürünün ölçümü değildir.
-- Gerçek kamera, iki ayrı bilgisayar ve NAT üzerinden doğrulama yapılmadı.
+İki hata giderildi. Chromium alıcı eşlemesini korumak için boş medya kanalları hazır tutuluyor. Sunucu üyelik ve kaynak değişiminde yeni parça eşlemesini teklif ediyor. Kanal yönü değişmediyse SDP tekrar gönderilmiyor. TCP okumalarında birden fazla paket geldiğinde her paket arasında str0m çıktısı işleniyor.
+
+## Kontroller
+
+- Rust masaüstü ve sunucu testleri seri koşuda 171 geçti. Ayrı Redis gerektiren 1 test atlandı.
+- Node arayüz testleri 40/40, yayın testleri 8/8 geçti. Kimlik, sürüm eşleşmesi, PyYAML ve tüm arayüz JavaScript sözdizimi kontrolleri geçti.
+- Rust biçimlendirme ve Git fark kontrolü geçti. Cargo audit başarılı, 10 uyarı bildirdi.
+- Medya testini yinelemek için geçici veritabanıyla yerel sunucuyu başlatın. node scripts/probe-call-browser.mjs PORT komutuna TCP için --tcp, Windows için --webview2 ekleyin. Windows test penceresini cargo build --locked -p ghostchat-desktop --example call_webview_probe ile derleyin.
+
+## Sınırlar
+
+Kısa yerel ölçümler gerçek kamera, fiziksel ekran seçicisi, iki farklı bilgisayar, NAT, uzun görüşme veya internet kalitesini doğrulamıyor. On kişilik sınır birim testinde kontrol edildi. Canlı VDS üzerinde medya adresi ve 38242 UDP/TCP erişimi ayrıca doğrulanmalı. TCP yedeğinde kamera kapalıdır. Medya sunucuda çözülür. Eski GhostChat verileri diskte kalır ve Muhabbet hesaplarına aktarılmaz.

@@ -173,9 +173,11 @@ jobs:
           @"
           ## Muhabbet $($config.version) beta ($releaseTag)
 
+          Arkadaşını veya grubunu arayabilir, kameranı açabilir ve ekranını paylaşabilirsin. UDP engellendiğinde medya portuna TCP ile erişilebiliyorsa ses ve ekran paylaşımı çalışır. Bu bağlantıda kamera kapanır. Windows ve sunucu güvenlik duvarı ayarları docs/DEPLOYMENT.md içinde.
+
           A prerelease from the beta branch, offered only to desktops with "Get beta updates" turned on and to servers run with GHOSTCHAT_UPDATE_CHANNEL=beta. Stable installs never receive it. See docs/UPDATES.md.
 
-          **GhostChat artık Muhabbet.** Bu sürümle uygulama yeni adıyla ve yeni arayüzüyle geliyor. Herkes yeniden kayıt olur; veriler sıfırdan başlar. Eski veriler `ghostchat.sqlite` dosyasında silinmeden durur. `GHOSTCHAT_DATABASE` bir GhostChat veritabanını gösteriyorsa sunucu o dosyaya dokunmaz; aynı klasördeki `muhabbet.sqlite` dosyasını kullanır. Sunucu da değişiyor: sunucusu henüz güncellenmemiş bir 6.0.0 uygulaması bekler ve sunucu güncellenince kendiliğinden bağlanır.
+          **GhostChat artık Muhabbet.** Bu sürümle uygulama yeni adıyla ve yeni arayüzüyle geliyor. GhostChat’ten geçerken herkes yeniden kayıt olur. Eski hesaplar ve sohbetler taşınmaz. Muhabbet kullananların yeniden kayıt olması gerekmez. Eski veriler `ghostchat.sqlite` dosyasında silinmeden durur. `GHOSTCHAT_DATABASE` bir GhostChat veritabanını gösteriyorsa sunucu o dosyaya dokunmaz; aynı klasördeki `muhabbet.sqlite` dosyasını kullanır. Sunucu da değişiyor: sunucusu henüz güncellenmemiş bir 6.0.0 uygulaması bekler ve sunucu güncellenince kendiliğinden bağlanır.
           "@ | Set-Content -LiteralPath "target/release/RELEASE_NOTES.md" -Encoding utf8
           # The prerelease of this build, tagged at the built commit.
           gh release view "$releaseTag" *> $null

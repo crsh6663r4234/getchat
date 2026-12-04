@@ -1,4 +1,6 @@
-# Feature checklist (Muhabbet 6.0.0, phase 1)
+# Feature checklist (Muhabbet 6.0.0)
+
+Direct and group calls support voice, camera and screen sharing. See [VOICE.md](VOICE.md).
 
 The contract behind these features is [PROTOCOL.md](PROTOCOL.md).
 
@@ -21,7 +23,7 @@ The contract behind these features is [PROTOCOL.md](PROTOCOL.md).
 
 ## Not implemented
 
-- Voice, camera and screen-share calls, and everything built on them (Watch Party): planned for phase 2. The server ignores `call*` messages.
+- Watch Party.
 - End-to-end encryption. GhostChat's experimental MLS encryption was removed.
 - Message search, account export, account deletion, blocking and reporting.
 - Moving GhostChat accounts or messages: everyone signs up again.
